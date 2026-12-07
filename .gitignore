@@ -8,7 +8,21 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-build/
+.flet/
+/AlwaysDSTU/build/
+/AlwaysDSTU/dist/
+*.spec
 .env
+.env.*
+!.env.example
+.local/
+
+# Ключи подписи будущих сборок не должны попадать в репозиторий.
+*.jks
+*.keystore
+*.p12
+key.properties
 
 # Локально собранный Windows-запускатель, исходник находится в AlwaysDSTU/launcher.cs.
 /AlwaysDSTU/Always DSTU.exe

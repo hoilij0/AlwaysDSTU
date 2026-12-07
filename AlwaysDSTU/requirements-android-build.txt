@@ -1,0 +1,5 @@
+# Инструменты локальной APK-сборки; зависимости внутри APK заданы pyproject-android.toml.
+flet[cli]==1.1.4
+flet-secure-storage==1.1.4
+Pillow==13.0.0
+certifi==2026.11.20

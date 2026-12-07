@@ -1,0 +1,5 @@
+# Сборка автономного Windows-клиента. PostgreSQL-драйвер в дистрибутив не нужен.
+flet[desktop,cli]==1.1.4
+truststore==0.10.5; sys_platform == "win32"
+pyinstaller==6.22.3
+Pillow==13.0.0

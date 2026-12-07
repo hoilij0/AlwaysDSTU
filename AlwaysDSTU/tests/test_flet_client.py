@@ -7,13 +7,15 @@ import importlib.util
 import unittest
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 FLET_AVAILABLE = importlib.util.find_spec("flet") is not None
 if FLET_AVAILABLE:
     import flet as ft
     from flet_main import AlwaysDSTUFlet
     from demo_workspace import create_demo_workspace
+    from cloud_notes import CloudNotes
+    from test_cloud_notes import FakeServer, FakeClient, MemoryStore
 
 
 @unittest.skipUnless(FLET_AVAILABLE, "Установите requirements-flet.txt")
@@ -238,6 +240,407 @@ class FletClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.app.teacher_workspace.snapshot, snapshot)
         self.assertEqual(self.app.status_kind, "error")
         self.assertEqual(self.workspace.day_entries()[0].note_text, note)
+
+
+@unittest.skipUnless(FLET_AVAILABLE, "Установите requirements-flet.txt")
+class MobileFletTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.page=SimpleNamespace(window=SimpleNamespace(destroy=AsyncMock()),width=390,height=780,
+            platform=ft.PagePlatform.ANDROID,update=Mock(),show_dialog=Mock(),pop_dialog=Mock())
+        self.workspace=create_demo_workspace(date(2026,12,8))
+        self.workspace.initialize()
+        self.app=AlwaysDSTUFlet(self.page,self.workspace)
+        self.view=SimpleNamespace(confirm_pop=AsyncMock())
+
+    async def test_mobile_does_not_configure_desktop_window(self):
+        self.assertTrue(self.app.native_mobile)
+        self.assertFalse(hasattr(self.page.window,"min_width"))
+        self.assertEqual(self.page.on_app_lifecycle_state_change,self.app.on_mobile_lifecycle)
+        self.app.render()
+        self.assertTrue(self.app.compact)
+
+    async def test_system_back_warns_about_unsaved_draft(self):
+        await self.app.open_note(self.workspace.day_entries()[0])
+        self.app.note_field.value="Несохранённый мобильный черновик"
+        await self.app.on_mobile_back(SimpleNamespace(control=self.view))
+        self.view.confirm_pop.assert_awaited_once_with(False)
+        self.assertEqual(self.app.route,"note")
+        self.page.show_dialog.assert_called_once()
+
+    async def test_back_from_profile_returns_to_schedule_and_root_can_exit(self):
+        await self.app.navigate("profile")
+        await self.app.on_mobile_back(SimpleNamespace(control=self.view))
+        self.assertEqual(self.app.route,"schedule")
+        self.view.confirm_pop.assert_awaited_with(False)
+        await self.app.on_mobile_back(SimpleNamespace(control=self.view))
+        self.view.confirm_pop.assert_awaited_with(True)
+        self.page.window.destroy.assert_not_called()
+
+    async def test_busy_mobile_back_cannot_exit_mid_save(self):
+        self.app.busy=True
+        await self.app.on_mobile_back(SimpleNamespace(control=self.view))
+        self.view.confirm_pop.assert_awaited_once_with(False)
+
+    async def test_resume_syncs_only_clean_visible_schedule(self):
+        self.app.synchronize=AsyncMock()
+        await self.app.on_mobile_lifecycle(SimpleNamespace(state=ft.AppLifecycleState.PAUSE))
+        self.assertFalse(self.app.app_active)
+        self.app.synchronize.assert_not_called()
+        await self.app.on_mobile_lifecycle(SimpleNamespace(state=ft.AppLifecycleState.RESUME))
+        self.app.synchronize.assert_awaited_once_with(silent=True)
+        await self.app.open_note(self.workspace.day_entries()[0])
+        self.app.note_field.value="Черновик"
+        await self.app.on_mobile_lifecycle(SimpleNamespace(state=ft.AppLifecycleState.RESUME))
+        self.assertEqual(self.app.synchronize.await_count,1)
+
+
+@unittest.skipUnless(FLET_AVAILABLE, "Установите requirements-flet.txt")
+class CloudFletTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.page = SimpleNamespace(window=SimpleNamespace(destroy=AsyncMock()), width=1180, height=820,
+                                    update=Mock(), show_dialog=Mock(), pop_dialog=Mock())
+        self.workspace = create_demo_workspace(date(2026, 12, 7))
+        self.workspace.initialize()
+        self.cloud = CloudNotes(FakeClient(FakeServer()), MemoryStore(), MemoryStore(), now=lambda: 100)
+        self.cloud.initialize()
+        self.cloud.synchronize(self.workspace.nickname, self.workspace.group, [date(2026, 12, 1)])
+        self.app = AlwaysDSTUFlet(self.page, self.workspace, cloud=self.cloud)
+        self.app.photo_prefetch_enabled = False  # Каждый тест явно контролирует фоновые задачи и JPEG.
+        self.app.cloud_ready = True
+        self.entry = self.workspace.day_entries()[0]
+
+    async def test_shared_views_build_at_mobile_width_and_preserve_local_note(self):
+        self.page.width = 390
+        await self.app.open_note(self.entry)
+        self.assertEqual(self.app.route, "notes")
+        self.assertEqual(self.entry.note_text, self.workspace.day_entries()[0].note_text)
+        await self.app.navigate("profile")
+        await self.app.show_pair_input()
+        self.assertEqual(self.app.pair_field.max_length, 40)
+        self.assertTrue(self.app.compact)
+
+    async def test_shared_save_is_persistent_offline_and_editor_not_recreated_on_resize(self):
+        self.cloud.client.offline = True
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(None)
+        field = self.app.note_field
+        field.value = "Общая заметка без сети"
+        self.page.width = 390
+        await self.app.on_resize(None)
+        self.assertIs(self.app.note_field, field)
+        await self.app.save_note()
+        self.assertEqual(self.app.route, "notes")
+        self.assertEqual(self.cloud.pending_count, 1)
+        self.assertEqual(self.cloud.notes_for("ВИС32", self.entry)[0]["body"], "Общая заметка без сети")
+        self.assertEqual(self.app.status_kind, "error")
+
+    async def test_shared_save_reaches_cloud_and_shows_preview_in_schedule(self):
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(None)
+        self.app.note_field.value = "Заметка " * 100
+        await self.app.save_note()
+        self.assertEqual(self.cloud.pending_count, 0)
+        card = self.app.lesson_card(self.entry)
+        preview = card.content.controls[1].controls[-2].content
+        self.assertEqual(preview.controls[-1].icon, ft.Icons.MORE_HORIZ_ROUNDED)
+        self.assertEqual(len(self.cloud.client.server.notes), 1)
+
+    async def test_other_authors_can_be_read_but_never_opened_as_editable(self):
+        other = CloudNotes(FakeClient(self.cloud.client.server), MemoryStore(), MemoryStore(), now=lambda: 100)
+        other.initialize()
+        other.synchronize("Другой автор", "ВИС32", [date(2026, 12, 1)])
+        other.save_note("ВИС32", self.entry, "Чужая заметка")
+        other.synchronize("Другой автор", "ВИС32", [date(2026, 12, 1)])
+        await self.app.sync_cloud()
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(self.cloud.notes_for("ВИС32", self.entry)[0])
+        self.assertEqual(self.app.route, "notes")
+        self.assertIsNone(self.app.note_field)
+
+    async def test_local_editor_does_not_publish_legacy_note(self):
+        await self.app.open_local_note(self.entry)
+        self.app.note_field.value = "Изменение только на ПК"
+        await self.app.save_note()
+        self.assertEqual(self.workspace.day_entries()[0].note_text, "Изменение только на ПК")
+        self.assertEqual(self.cloud.client.server.notes, {})
+
+    async def test_conflict_screen_includes_orphaned_notes_and_resolves_without_overwriting(self):
+        note_id = self.cloud.save_note("ВИС32", self.entry, "Исходный")
+        await self.app.sync_cloud()
+        self.cloud.save_note("ВИС32", self.entry, "Локальная версия", note_id)
+        self.cloud.client.server.notes[note_id].update(body="Другая версия", revision=2)
+        await self.app.sync_cloud()
+        self.assertEqual(self.cloud.conflict_count, 1)
+        self.page.width = 390
+        await self.app.navigate("conflicts")
+        self.app.render()
+        await self.app.resolve_conflict(note_id, True)
+        self.assertEqual(self.cloud.conflict_count, 0)
+        self.assertEqual(len(self.cloud.client.server.notes), 2)
+
+    async def test_deleted_shared_note_disappears_after_sync(self):
+        note_id = self.cloud.save_note("ВИС32", self.entry, "Исходный")
+        await self.app.sync_cloud()
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(self.cloud.state["notes"][note_id])
+        await self.app.delete_note()
+        self.assertEqual(self.app.route, "notes")
+        self.assertEqual(self.cloud.notes_for("ВИС32", self.entry), [])
+        self.assertTrue(self.cloud.client.server.notes[note_id]["deleted"])
+
+    async def test_pair_code_dialog_builds_without_storing_code_in_public_state(self):
+        await self.app.show_pair_code()
+        self.assertIsInstance(self.page.show_dialog.call_args.args[0], ft.AlertDialog)
+        self.assertNotIn("code", self.cloud.state)
+
+    async def test_empty_shared_note_remains_in_editor(self):
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(None)
+        self.app.note_field.value = " "
+        await self.app.save_note()
+        self.assertEqual(self.app.route, "note")
+        self.assertEqual(self.cloud.pending_count, 0)
+
+    async def test_photo_draft_survives_resize_and_saved_offline(self):
+        import tempfile
+        from note_images import ImageFiles, NoteImages
+        from test_note_images import ImageClient
+        with tempfile.TemporaryDirectory() as folder:
+            self.cloud.images = NoteImages(ImageFiles(folder))
+            self.cloud.client = ImageClient(self.cloud.client.server)
+            self.cloud.client.offline = True
+            await self.app.open_note(self.entry)
+            await self.app.edit_shared_note(None)
+            # Контрол проверяем без Pillow: подготовка байтов отдельно покрыта тестами реальных JPEG.
+            import hashlib
+            photo = dict(data=b"prepared-test-jpeg", width=100, height=50, byte_size=18,
+                         sha256=hashlib.sha256(b"prepared-test-jpeg").hexdigest())
+            self.app.photo_additions.append(photo)
+            self.app.note_field.value = "Заметка с фото"
+            self.page.width = 390
+            await self.app.on_resize(None)
+            self.assertTrue(self.app.dirty())
+            self.assertEqual(len(self.app.photo_additions), 1)
+            controls = self.app.photo_editor_controls()
+            self.assertIsInstance(controls[1],ft.GridView)
+            self.assertEqual(controls[1].controls[0].content.controls[0].content.src,photo["data"])
+            await self.app.save_note()
+            self.assertEqual(self.app.route, "notes")
+            self.assertEqual(self.cloud.images.pending_count(self.cloud), 1)
+            note = self.cloud.notes_for("ВИС32", self.entry)[0]
+            self.assertEqual(len(self.app.photo_blocks(note)), 2)
+            self.assertIn("ожидает", self.app.photo_blocks(note)[1].value)
+
+    async def test_removing_existing_photo_is_only_a_draft_until_save(self):
+        import tempfile
+        from note_images import ImageFiles, NoteImages
+        from uuid import uuid4
+        with tempfile.TemporaryDirectory() as folder:
+            self.cloud.images = NoteImages(ImageFiles(folder))
+            note_id = self.cloud.save_note("ВИС32", self.entry, "Исходный")
+            image_id = str(uuid4())
+            self.cloud.state["images"] = {image_id: dict(id=image_id, note_id=note_id, deleted=False)}
+            await self.app.open_note(self.entry)
+            await self.app.edit_shared_note(self.cloud.state["notes"][note_id])
+            await self.app.remove_existing_photo(image_id)
+            self.assertFalse(self.cloud.state["images"][image_id]["deleted"])
+            self.assertTrue(self.app.dirty())
+            await self.app.navigate("schedule")
+            self.assertEqual(self.app.route, "note")
+            self.assertIsInstance(self.page.show_dialog.call_args.args[0], ft.AlertDialog)
+
+    def install_test_album(self,count):
+        import tempfile
+        import hashlib
+        from note_images import ImageFiles,NoteImages
+        temporary=tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.cloud.images=NoteImages(ImageFiles(temporary.name))
+        photo=dict(data=b"prepared-test-jpeg",preview=b"small-jpeg",width=100,height=50,byte_size=18,
+                   sha256=hashlib.sha256(b"prepared-test-jpeg").hexdigest())
+        note_id=self.cloud.save_note("ВИС32",self.entry,"Альбом",image_additions=[photo]*count)
+        return self.cloud.state["notes"][note_id],photo
+
+    async def test_album_mosaic_and_overflow_opens_all_fifteen(self):
+        note,_=self.install_test_album(15)
+        await self.app.open_note(self.entry)
+        for image in self.cloud.images.for_note(self.cloud,note["id"]):
+            self.app.remember_photo_preview(image["id"],b"small-jpeg")
+        blocks=self.app.photo_blocks(note)
+        rows=blocks[0].content.controls
+        self.assertEqual(len(rows),2)
+        self.assertEqual([len(row.controls) for row in rows],[2,2])
+        last_tile=rows[1].controls[1]
+        self.assertEqual(last_tile.content.controls[1].content.value,"+11")
+        self.assertIsInstance(rows[0].controls[0].content.controls[0].content,ft.Image)
+        await last_tile.on_click(None)
+        dialog=self.page.show_dialog.call_args.args[0]
+        self.assertEqual(len(dialog.content.controls),15)
+        self.app.open_photo=AsyncMock()
+        await dialog.content.controls[-1].on_click(None)
+        self.app.open_photo.assert_awaited_once()
+        self.assertIsNone(self.app.album_dialog)
+
+    async def test_album_one_two_and_three_have_compact_mosaic(self):
+        from uuid import uuid4
+        from note_images import NoteImages,ImageFiles
+        self.cloud.images=NoteImages(ImageFiles("unused-test-folder"))
+        for count,lengths in ((1,[1]),(2,[2]),(3,[1,2])):
+            note_id=str(uuid4())
+            self.cloud.state["images"]={str(index):dict(id=str(index),note_id=note_id,deleted=False) for index in range(count)}
+            blocks=self.app.photo_blocks({"id":note_id})
+            self.assertEqual([len(row.controls) for row in blocks[0].content.controls],lengths)
+
+    async def test_editor_fifteen_uses_bounded_scroll_grid_in_both_widths(self):
+        note,_=self.install_test_album(15)
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(note)
+        for width,columns in ((1180,6),(390,3)):
+            self.page.width=width
+            await self.app.on_resize(None)
+            header,grid=self.app.photo_editor_controls()
+            self.assertTrue(header.controls[0].disabled)
+            self.assertIn("15/15",header.controls[1].value)
+            self.assertEqual(grid.runs_count,columns)
+            self.assertEqual(grid.height,150)
+            self.assertEqual(len(grid.controls),15)
+
+    async def test_multi_select_respects_remaining_slots_and_keeps_old_draft(self):
+        note,photo=self.install_test_album(13)
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(note)
+        selected=SimpleNamespace(size=100,bytes=b"test-image",path=None)
+        picker=SimpleNamespace(pick_files=AsyncMock(return_value=[selected]*3))
+        with patch("flet_main.ft.FilePicker",return_value=picker),patch("flet_main.prepare_photo",return_value=photo) as prepare:
+            await self.app.pick_photo()
+            prepare.assert_not_called()
+            self.assertIn("ещё 2",self.app.status)
+            picker.pick_files.return_value=[selected]*2
+            await self.app.pick_photo()
+            self.assertTrue(picker.pick_files.call_args.kwargs["allow_multiple"])
+            self.assertEqual(len(self.app.photo_additions),2)
+            await self.app.pick_photo()
+            self.assertEqual(picker.pick_files.await_count,2)
+
+    async def test_bad_file_in_selection_does_not_partially_add_batch(self):
+        _,photo=self.install_test_album(1)
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(None)
+        self.app.photo_additions=[photo]
+        selected=SimpleNamespace(size=100,bytes=b"test-image",path=None)
+        picker=SimpleNamespace(pick_files=AsyncMock(return_value=[selected]*2))
+        with patch("flet_main.ft.FilePicker",return_value=picker),patch("flet_main.prepare_photo",side_effect=[photo,ValueError("Плохой файл")]):
+            await self.app.pick_photo()
+        self.assertEqual(self.app.photo_additions,[photo])
+        self.assertEqual(self.app.status_kind,"error")
+
+    async def test_background_previews_do_not_replace_editor_or_download_on_schedule(self):
+        note,_=self.install_test_album(2)
+        self.cloud.images.thumbnail=Mock(return_value=b"small-jpeg")
+        await self.app.load_photo_previews()
+        self.cloud.images.thumbnail.assert_not_called()
+        await self.app.open_note(self.entry)
+        await self.app.edit_shared_note(note)
+        field=self.app.note_field
+        field.value="Несохранённый текст"
+        await self.app.load_photo_previews()
+        self.assertEqual(self.cloud.images.thumbnail.call_count,2)
+        self.assertIs(self.app.note_field,field)
+        self.assertEqual(field.value,"Несохранённый текст")
+        await self.app.load_photo_previews()
+        self.assertEqual(self.cloud.images.thumbnail.call_count,2)
+
+    async def test_failed_preview_is_not_retried_on_every_render(self):
+        from cloud_api import CloudApiError
+        note,_=self.install_test_album(1)
+        self.cloud.images.thumbnail=Mock(side_effect=CloudApiError("Нет сети"))
+        await self.app.open_note(self.entry)
+        await self.app.load_photo_previews()
+        await self.app.load_photo_previews()
+        self.assertEqual(self.cloud.images.thumbnail.call_count,1)
+        self.assertEqual(len(self.app.photo_errors),1)
+        await self.app.open_note(self.entry)
+        await self.app.load_photo_previews()
+        self.assertEqual(self.cloud.images.thumbnail.call_count,2)
+
+    async def test_schedule_failure_is_not_hidden_by_successful_cloud_sync(self):
+        from schedule_api import ScheduleApiError
+        self.workspace.synchronize = Mock(side_effect=ScheduleApiError("Тест: ДГТУ недоступен"))
+        await self.app.synchronize()
+        self.assertEqual(self.app.status_kind, "error")
+        self.assertIn("ДГТУ недоступен", self.app.status)
+        self.assertEqual(self.cloud.pending_count, 0)
+        self.assertIn("Заметки: синхронизированы", self.app.status)
+
+    @staticmethod
+    def sync_buttons(control):
+        result = []
+        if isinstance(control, ft.IconButton) and control.icon == ft.Icons.SYNC_ROUNDED:
+            result.append(control)
+        for child in getattr(control, "controls", None) or []:
+            result.extend(CloudFletTests.sync_buttons(child))
+        content = getattr(control, "content", None)
+        if isinstance(content, ft.Control):
+            result.extend(CloudFletTests.sync_buttons(content))
+        return result
+
+    async def test_one_schedule_button_updates_both_sources_and_shows_only_final_toast(self):
+        self.workspace.synchronize = Mock(return_value="Изменений нет")
+        self.cloud.synchronize = Mock(wraps=self.cloud.synchronize)
+        buttons = self.sync_buttons(self.app.schedule_view())
+        self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].tooltip, "Обновить расписание и заметки")
+        await buttons[0].on_click(None)
+        self.workspace.synchronize.assert_called_once()
+        self.cloud.synchronize.assert_called_once()
+        self.assertEqual(self.app.status_kind, "success")
+        self.assertIn("Расписание: изменений нет", self.app.status)
+        self.assertIn("Заметки: синхронизированы", self.app.status)
+        self.page.show_dialog.assert_called_once()
+
+    async def test_notes_screen_refresh_uses_same_combined_action(self):
+        await self.app.open_note(self.entry)
+        self.workspace.synchronize = Mock(return_value="Расписание обновлено")
+        self.cloud.synchronize = Mock(wraps=self.cloud.synchronize)
+        buttons = self.sync_buttons(self.app.notes_view())
+        self.assertEqual(len(buttons), 1)
+        await buttons[0].on_click(None)
+        self.workspace.synchronize.assert_called_once()
+        self.cloud.synchronize.assert_called_once()
+
+    async def test_cloud_failure_does_not_hide_schedule_result_or_show_premature_success(self):
+        from cloud_api import CloudApiError
+        self.workspace.synchronize = Mock(return_value="Расписание обновлено")
+        self.cloud.synchronize = Mock(side_effect=CloudApiError("Тест: облако недоступно"))
+        await self.app.synchronize()
+        self.assertEqual(self.app.status_kind, "error")
+        self.assertIn("Расписание: обновлено", self.app.status)
+        self.assertIn("Заметки: Тест: облако недоступно", self.app.status)
+        self.page.show_dialog.assert_not_called()
+
+    async def test_both_failures_are_reported_and_busy_refresh_does_nothing(self):
+        from schedule_api import ScheduleApiError
+        from cloud_api import CloudApiError
+        self.workspace.synchronize = Mock(side_effect=ScheduleApiError("Нет ДГТУ"))
+        self.cloud.synchronize = Mock(side_effect=CloudApiError("Нет Supabase"))
+        self.app.busy = True
+        await self.app.synchronize()
+        self.workspace.synchronize.assert_not_called()
+        self.app.busy = False
+        await self.app.synchronize()
+        self.assertIn("Нет ДГТУ", self.app.status)
+        self.assertIn("Нет Supabase", self.app.status)
+
+    async def test_background_retry_skips_editor_but_runs_on_schedule(self):
+        import asyncio
+        for route, expected in (("note", 0), ("profile", 0), ("schedule", 1), ("notes", 1)):
+            self.app.route = route
+            self.app.sync_cloud = AsyncMock()
+            # Пустой редактор не должен вообще опрашиваться, пока route=note.
+            self.app.dirty = Mock(return_value=False)
+            with patch("flet_main.asyncio.sleep", AsyncMock(side_effect=[None, asyncio.CancelledError()])):
+                await self.app.cloud_loop()
+            self.assertEqual(self.app.sync_cloud.await_count, expected)
 
 
 if __name__ == "__main__":

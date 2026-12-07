@@ -1,0 +1,39 @@
+[project]
+name = "alwaysdstu_beta"
+version = "0.3.0"
+description = "Always DSTU internal Android beta"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "flet==1.1.4",
+    "flet-secure-storage==1.1.4",
+    "Pillow==13.0.0",
+    "certifi==2026.11.20",
+    "alwaysdstu-widget==0.1.0",
+]
+
+[tool.flet]
+org = "io.github.hoilij0"
+product = "Always DSTU Beta"
+bundle_id = "io.github.hoilij0.alwaysdstu.beta"
+build_number = 2
+
+[tool.flet.app]
+path = "."
+module = "mobile_main"
+
+[tool.flet.android]
+min_sdk_version = 24
+split_per_abi = false
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true
+"android.permission.ACCESS_NETWORK_STATE" = true
+"android.permission.CAMERA" = false
+"android.permission.RECORD_AUDIO" = false
+"android.permission.READ_EXTERNAL_STORAGE" = false
+"android.permission.WRITE_EXTERNAL_STORAGE" = false
+
+[tool.flet.android.manifest_application]
+"allowBackup" = "false"
+"fullBackupContent" = "false"
+"usesCleartextTraffic" = "false"

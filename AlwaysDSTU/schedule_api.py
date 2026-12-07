@@ -230,4 +230,7 @@ def _tls_context() -> ssl.SSLContext:
             pass
         else:
             return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if sys.platform=="android" or hasattr(sys,"getandroidapilevel"):
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
     return ssl.create_default_context()

@@ -1,0 +1,17 @@
+name: alwaysdstu_widget
+description: Offline Android schedule widget for Always DSTU
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+  flutter: '>=3.22.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flet: 1.1.4
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.hoilij0.alwaysdstu.widget
+        pluginClass: ScheduleWidgetPlugin
