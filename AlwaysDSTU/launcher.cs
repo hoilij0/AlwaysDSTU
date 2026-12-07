@@ -7,10 +7,15 @@ using System.Windows.Forms;
 internal static class Launcher
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         string folder = AppDomain.CurrentDomain.BaseDirectory;
-        string application = Path.Combine(folder, "main.py");
+#if FLET_PREVIEW
+        string entryFile = "flet_main.py";
+#else
+        string entryFile = "main.py";
+#endif
+        string application = Path.Combine(folder, entryFile);
         string[] interpreters = {
             Path.Combine(folder, ".venv", "Scripts", "python.exe"),
             Path.Combine(folder, ".venv", "bin", "python.exe")
@@ -18,7 +23,7 @@ internal static class Launcher
 
         if (!File.Exists(application))
         {
-            ShowError("Не найден файл main.py. Поместите запускатель в папку AlwaysDSTU рядом с файлами программы.");
+            ShowError("Не найден файл " + entryFile + ". Поместите запускатель в папку AlwaysDSTU рядом с файлами программы.");
             return;
         }
 
@@ -43,6 +48,11 @@ internal static class Launcher
             ProcessStartInfo start = new ProcessStartInfo();
             start.FileName = interpreter;
             start.Arguments = "\"" + application + "\"";
+#if FLET_PREVIEW
+            // Не передаём произвольные shell-аргументы; только явный деморежим.
+            if (Array.IndexOf(args, "--demo") >= 0)
+                start.Arguments += " --demo";
+#endif
             start.WorkingDirectory = folder;
             start.UseShellExecute = false;
             start.CreateNoWindow = true;

@@ -174,6 +174,23 @@ class PostgresRepository:
                         (key, value),
                     )
 
+    def mobile_preview(self) -> bool:
+        """Настольный режим просмотра хранится отдельно от черновика профиля."""
+        with self._connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT setting_value FROM app_settings WHERE setting_key = 'mobile_preview'")
+                row = cursor.fetchone()
+                return bool(row and row[0] == "true")
+
+    def save_mobile_preview(self, enabled: bool) -> None:
+        with self._connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "INSERT INTO app_settings (setting_key, setting_value) VALUES ('mobile_preview', %s) "
+                    "ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value",
+                    ("true" if enabled else "false",),
+                )
+
     def save_local_nickname(self, nickname: str) -> None:
         """Сохраняет локальный профиль без регистрации и изменения старых заметок."""
         nickname = nickname.strip()

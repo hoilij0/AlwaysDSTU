@@ -5,7 +5,7 @@ import json
 from datetime import date, time
 from unittest.mock import patch
 
-from schedule_api import Group, Lesson, ScheduleApiClient, ScheduleApiError, filter_schedule_month
+from schedule_api import Group, Lesson, Teacher, TeacherLesson, ScheduleApiClient, ScheduleApiError, filter_schedule_month
 
 
 class FixtureScheduleApiClient(ScheduleApiClient):
@@ -18,6 +18,32 @@ class FixtureScheduleApiClient(ScheduleApiClient):
 
 
 class ScheduleApiTests(unittest.TestCase):
+    def test_teachers_use_source_ids_and_do_not_invent_departments(self):
+        client = FixtureScheduleApiClient({"raspTeacherlist": {"data": [
+            {"id": 194, "name": "Каныгин Георгий Иванович", "kaf": None},
+            {"id": 12, "name": "Иванов Иван Иванович", "kaf": "Кафедра ИС"},
+            {"id": "bad", "name": "Invalid"}, {"id": -1, "name": "Invalid"},
+        ]}})
+        self.assertEqual(client.fetch_teachers(), [
+            Teacher(12, "Иванов Иван Иванович", "Кафедра ИС"), Teacher(194, "Каныгин Георгий Иванович"),
+        ])
+
+    def test_teacher_schedule_uses_teacher_endpoint_and_includes_group(self):
+        client = FixtureScheduleApiClient({"Rasp?idTeacher=194": {"data": {"rasp": [{
+            "дата": "2026-12-07T00:00:00", "начало": "08:30", "конец": "10:05",
+            "дисциплина": "Базы данных", "преподаватель": "Каныгин Г.И.",
+            "группа": "ВИС32", "аудитория": "1-374",
+        }]}}})
+        lesson = client.fetch_teacher_schedule(194)[0]
+        self.assertIsInstance(lesson, TeacherLesson)
+        self.assertEqual(lesson.group_name, "ВИС32")
+        self.assertEqual(lesson.room, "1-374")
+
+    def test_empty_teacher_response_is_not_a_valid_replacement(self):
+        client = FixtureScheduleApiClient({"Rasp?idTeacher=1": {"data": {"rasp": []}}})
+        with self.assertRaises(ScheduleApiError):
+            client.fetch_teacher_schedule(1)
+
     def test_negative_api_status_rejects_even_if_data_is_present(self) -> None:
         response_payload = {"state": -1, "data": {"rasp": [{"дисциплина": "Partial"}]}}
         with patch("schedule_api.urlopen") as request:

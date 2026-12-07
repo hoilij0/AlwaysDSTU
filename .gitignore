@@ -12,3 +12,4 @@ __pycache__/
 
 # Локально собранный Windows-запускатель, исходник находится в AlwaysDSTU/launcher.cs.
 /AlwaysDSTU/Always DSTU.exe
+/AlwaysDSTU/Always DSTU Preview.exe

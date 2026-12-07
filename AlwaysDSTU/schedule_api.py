@@ -28,6 +28,13 @@ class Group:
 
 
 @dataclass(frozen=True, slots=True)
+class Teacher:
+    remote_id: int
+    name: str
+    department: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Lesson:
     """Нормализованные данные одной пары."""
 
@@ -38,6 +45,11 @@ class Lesson:
     teacher: str = ""
     room: str = ""
     pair_number: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TeacherLesson(Lesson):
+    group_name: str = ""
 
 
 class ScheduleApiClient:
@@ -97,6 +109,36 @@ class ScheduleApiClient:
         """Получает и преобразует занятия группы по её идентификатору API."""
         query = urlencode({"idGroup": int(remote_group_id)})
         payload = self._get_json(f"Rasp?{query}")
+        return self._parse_schedule(payload)
+
+    def fetch_teachers(self) -> list[Teacher]:
+        payload = self._get_json("raspTeacherlist")
+        rows = payload.get("data")
+        if not isinstance(rows, list):
+            raise ScheduleApiError("В ответе API нет справочника преподавателей.")
+        teachers = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                remote_id = int(row["id"])
+            except (KeyError, ValueError, TypeError):
+                continue
+            name = row.get("name")
+            if remote_id <= 0 or not isinstance(name, str) or not name.strip():
+                continue
+            department = row.get("kaf")
+            teachers.append(Teacher(remote_id, name.strip(), department.strip() if isinstance(department, str) else ""))
+        if not teachers:
+            raise ScheduleApiError("Справочник преподавателей пуст или повреждён.")
+        return sorted(teachers, key=lambda teacher: (teacher.name.casefold(), teacher.remote_id))
+
+    def fetch_teacher_schedule(self, teacher_id: int) -> list[TeacherLesson]:
+        query = urlencode({"idTeacher": int(teacher_id)})
+        return self._parse_schedule(self._get_json(f"Rasp?{query}"), teacher_schedule=True)
+
+    @classmethod
+    def _parse_schedule(cls, payload: dict, *, teacher_schedule=False):
         data = payload.get("data")
         raw_lessons = data.get("rasp") if isinstance(data, dict) else None
         if not isinstance(raw_lessons, list):
@@ -113,16 +155,16 @@ class ScheduleApiClient:
                 invalid_rows += 1
                 continue
             try:
-                lesson_date = self._parse_date(item.get("дата"))
-                start_time = self._parse_time(item.get("начало"))
-                end_time = self._parse_time(item.get("конец"))
+                lesson_date = cls._parse_date(item.get("дата"))
+                start_time = cls._parse_time(item.get("начало"))
+                end_time = cls._parse_time(item.get("конец"))
                 subject = str(item.get("дисциплина") or "").strip()
                 if not subject or end_time <= start_time:
                     raise ValueError("не заполнен предмет или неверно указано время")
                 pair_value = item.get("номерЗанятия")
                 pair_number = int(pair_value) if pair_value is not None else None
                 lessons.append(
-                    Lesson(
+                    (TeacherLesson if teacher_schedule else Lesson)(
                         lesson_date=lesson_date,
                         start_time=start_time,
                         end_time=end_time,
@@ -130,6 +172,7 @@ class ScheduleApiClient:
                         teacher=str(item.get("преподаватель") or "").strip(),
                         room=str(item.get("аудитория") or "").strip(),
                         pair_number=pair_number,
+                        **({"group_name": str(item.get("группа") or "").strip()} if teacher_schedule else {}),
                     )
                 )
             except (TypeError, ValueError, OverflowError):

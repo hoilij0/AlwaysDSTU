@@ -143,3 +143,22 @@ CREATE TABLE IF NOT EXISTS sync_log (
 
     CHECK (status IN ('Успешно', 'Ошибка'))
 );
+
+-- Офлайн-справочник и отдельный кэш расписания преподавателей.
+-- Не связаны с групповыми снимками и заметками, не заменяют их.
+CREATE TABLE IF NOT EXISTS teacher_directory_cache (
+    cache_id INTEGER PRIMARY KEY CHECK (cache_id = 1),
+    downloaded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'array')
+);
+
+CREATE TABLE IF NOT EXISTS teacher_schedule_cache (
+    teacher_id INTEGER NOT NULL,
+    month VARCHAR(7) NOT NULL,
+    teacher_name TEXT NOT NULL,
+    department TEXT NOT NULL DEFAULT '',
+    downloaded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'array'),
+    PRIMARY KEY (teacher_id, month),
+    CHECK (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
+);
