@@ -1,11 +1,11 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="5dp" android:paddingBottom="5dp">
     <TextView android:id="@+id/row_time" android:layout_width="51dp" android:layout_height="wrap_content"
-        android:textSize="12sp" android:textStyle="bold" android:textColor="#3169DB" />
+        android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_accent" />
     <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content">
         <TextView android:id="@+id/row_subject" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:textStyle="bold" android:textColor="#182A43" />
+            android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:textColor="@color/widget_text" />
         <TextView android:id="@+id/row_detail" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="1" android:ellipsize="end" android:textSize="11sp" android:textColor="#72829A" />
+            android:maxLines="1" android:ellipsize="end" android:textSize="11sp" android:textColor="@color/widget_muted" />
     </LinearLayout>
 </LinearLayout>

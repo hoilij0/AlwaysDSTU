@@ -63,6 +63,14 @@ public final class ScheduleWidgetPlugin implements FlutterPlugin, MethodChannel.
                 }
                 ScheduleWidgetProvider.updateAll(context);
                 result.success(true);
+            } else if ("get_theme".equals(call.method)) {
+                result.success(context.getSharedPreferences("alwaysdstu.widget", Context.MODE_PRIVATE).getString("theme", "system"));
+            } else if ("set_theme".equals(call.method)) {
+                String theme = call.argument("theme");
+                if (!"system".equals(theme) && !"light".equals(theme) && !"dark".equals(theme)) throw new IllegalArgumentException();
+                if (!context.getSharedPreferences("alwaysdstu.widget", Context.MODE_PRIVATE).edit().putString("theme", theme).commit()) throw new IllegalStateException();
+                ScheduleWidgetProvider.updateAll(context);
+                result.success(true);
             } else if ("pin".equals(call.method)) {
                 if (Build.VERSION.SDK_INT < 26 || activity == null) { result.success("unsupported"); return; }
                 AppWidgetManager manager = AppWidgetManager.getInstance(context);

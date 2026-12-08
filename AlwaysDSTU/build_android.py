@@ -63,11 +63,11 @@ def main():
         signed=[]
         for path in artifacts:
             suffix="universal" if not args.split_per_abi else path.stem
-            target=output/f"AlwaysDSTU-0.3.0-beta.2-android-{suffix}.apk"
+            target=output/f"AlwaysDSTU-0.3.0-beta.3-android-{suffix}.apk"
             certificate=sign_apk(path,target,root)
             signed.append(target)
         artifacts=signed
-    manifest=dict(version="0.3.0-beta.2",architectures=args.arch,universal=not args.split_per_abi,
+    manifest=dict(version="0.3.0-beta.3",architectures=args.arch,universal=not args.split_per_abi,
         signing="release" if args.release_sign else "debug",certificate_sha256=certificate,
         artifacts={path.name:hashlib.sha256(path.read_bytes()).hexdigest() for path in artifacts},
         source_sha256={name:hashlib.sha256((stage/name).read_bytes()).hexdigest() for name in ANDROID_SOURCES},

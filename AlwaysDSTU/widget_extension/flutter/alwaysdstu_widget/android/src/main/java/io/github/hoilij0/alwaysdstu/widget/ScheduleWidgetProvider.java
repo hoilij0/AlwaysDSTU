@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Build;
 import android.util.AtomicFile;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -45,26 +46,26 @@ public final class ScheduleWidgetProvider extends AppWidgetProvider {
     }
     private static void update(Context context, AppWidgetManager manager, int id) {
         JSONObject data = snapshot(context);
-        boolean dark = "dark".equals(data.optString("theme"));
+        String theme = context.getSharedPreferences("alwaysdstu.widget", Context.MODE_PRIVATE).getString("theme", "system");
+        boolean dark = "dark".equals(theme);
         int text = Color.parseColor(dark ? "#E9F0FC" : "#182A43");
         int muted = Color.parseColor(dark ? "#9CAFC9" : "#72829A");
         int accent = Color.parseColor(dark ? "#8AB0FF" : "#3169DB");
         RemoteViews view = new RemoteViews(context.getPackageName(), R.layout.alwaysdstu_widget);
-        view.setInt(R.id.widget_root, "setBackgroundResource", dark ? R.drawable.alwaysdstu_widget_bg_dark : R.drawable.alwaysdstu_widget_bg);
-        view.setTextViewText(R.id.widget_title, "Always DSTU · " + data.optString("group", "Группа"));
+        view.setInt(R.id.widget_root, "setBackgroundResource", "system".equals(theme) ? R.drawable.alwaysdstu_widget_bg_system
+                : dark ? R.drawable.alwaysdstu_widget_bg_dark : R.drawable.alwaysdstu_widget_bg);
+        view.setTextViewText(R.id.widget_title, data.optString("group", "Расписание"));
         Date now = new Date();
         String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(now);
-        view.setTextViewText(R.id.widget_date, new SimpleDateFormat("EEEE, d MMMM", new Locale("ru")).format(now));
-        view.setTextColor(R.id.widget_title, accent);
-        view.setTextColor(R.id.widget_date, muted);
-        view.setTextColor(R.id.widget_empty, muted);
-        view.setTextColor(R.id.widget_footer, muted);
+        view.setTextViewText(R.id.widget_date, new SimpleDateFormat("EEE, d MMM", new Locale("ru")).format(now));
+        color(view,R.id.widget_title,theme,text,"#182A43","#E9F0FC");
+        for (int target : new int[]{R.id.widget_date,R.id.widget_empty,R.id.widget_footer}) color(view,target,theme,muted,"#72829A","#9CAFC9");
         view.removeAllViews(R.id.widget_rows);
         JSONObject days = data.optJSONObject("days");
         JSONArray rows = days == null ? null : days.optJSONArray(today);
         int count = rows == null ? 0 : rows.length();
         int height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180);
-        int limit = Math.max(1, Math.min(8, (height - 90) / 45));
+        int limit = Math.max(1, Math.min(8, (height - 58) / 43));
         for (int index = 0; index < Math.min(count, limit); index++) {
             JSONObject row = rows.optJSONObject(index);
             if (row == null) continue;
@@ -73,19 +74,20 @@ public final class ScheduleWidgetProvider extends AppWidgetProvider {
             item.setTextViewText(R.id.row_subject, row.optString("subject"));
             String room = row.optString("room");
             item.setTextViewText(R.id.row_detail, (room.isEmpty() ? "Аудитория не указана" : "Ауд. " + room)
-                    + (row.optBoolean("has_note") ? " · есть заметка" : ""));
-            item.setTextColor(R.id.row_time, accent);
-            item.setTextColor(R.id.row_subject, text);
-            item.setTextColor(R.id.row_detail, muted);
+                    + (row.optBoolean("has_note") ? " · заметка" : ""));
+            color(item,R.id.row_time,theme,accent,"#3169DB","#8AB0FF");
+            color(item,R.id.row_subject,theme,text,"#182A43","#E9F0FC");
+            color(item,R.id.row_detail,theme,muted,"#72829A","#9CAFC9");
             view.addView(R.id.widget_rows, item);
         }
         view.setViewVisibility(R.id.widget_empty, count == 0 ? View.VISIBLE : View.GONE);
+        view.setViewVisibility(R.id.widget_rows, count == 0 ? View.GONE : View.VISIBLE);
         view.setTextViewText(R.id.widget_empty, rows == null
-                ? "Нет сохранённых данных на сегодня. Откройте приложение и обновите расписание."
+                ? "На сегодня нет данных\nОбновите расписание в приложении"
                 : "Сегодня пар нет");
         String sync = data.optString("last_sync");
-        String footer = sync.isEmpty() ? "Расписание ещё не загружено" : "Обновлено: " + sync;
-        if (count > limit) footer += " · ещё " + (count - limit) + " — в приложении";
+        String footer = sync.isEmpty() ? "Открыть приложение" : "Обновлено " + sync;
+        if (count > limit) footer = "Ещё " + (count - limit) + " · " + footer;
         view.setTextViewText(R.id.widget_footer, footer);
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (launch != null) {
@@ -94,5 +96,11 @@ public final class ScheduleWidgetProvider extends AppWidgetProvider {
             view.setOnClickPendingIntent(R.id.widget_root, open);
         }
         manager.updateAppWidget(id, view);
+    }
+
+    private static void color(RemoteViews view,int id,String theme,int fixed,String light,String dark) {
+        if (!"system".equals(theme)) view.setTextColor(id,fixed);
+        else if (Build.VERSION.SDK_INT >= 31) view.setColorInt(id,"setTextColor",Color.parseColor(light),Color.parseColor(dark));
+        // Android 7–11: XML @color resources have a values-night counterpart.
     }
 }

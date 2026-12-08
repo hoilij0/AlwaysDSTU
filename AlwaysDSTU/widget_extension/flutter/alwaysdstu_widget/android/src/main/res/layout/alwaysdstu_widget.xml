@@ -1,15 +1,17 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root" android:orientation="vertical"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:padding="16dp" android:background="@drawable/alwaysdstu_widget_bg">
-    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="Always DSTU" android:textSize="17sp" android:textStyle="bold" android:textColor="#3169DB" android:maxLines="1" />
-    <TextView android:id="@+id/widget_date" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="Расписание на сегодня" android:textSize="12sp" android:textColor="#72829A" android:layout_marginTop="3dp" />
+    android:padding="14dp" android:background="@drawable/alwaysdstu_widget_bg_system">
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:text="Расписание" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/widget_text" android:maxLines="1" />
+        <TextView android:id="@+id/widget_date" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Сегодня" android:textSize="11sp" android:textColor="@color/widget_muted" />
+    </LinearLayout>
     <LinearLayout android:id="@+id/widget_rows" android:orientation="vertical" android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp" />
-    <TextView android:id="@+id/widget_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="Откройте приложение и загрузите расписание" android:textSize="13sp" android:textColor="#72829A" />
+    <TextView android:id="@+id/widget_empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center_vertical" android:text="Загрузите расписание в приложении" android:textSize="12sp" android:textColor="@color/widget_muted" />
     <TextView android:id="@+id/widget_footer" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="Сохранённое расписание · открыть" android:textSize="10sp" android:textColor="#72829A" android:layout_marginTop="6dp" android:maxLines="2" />
+        android:text="Открыть приложение" android:textSize="10sp" android:textColor="@color/widget_muted" android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end" />
 </LinearLayout>

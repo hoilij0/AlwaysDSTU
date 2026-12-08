@@ -6,7 +6,7 @@ import json
 import shutil
 from pathlib import Path
 
-VERSION="0.3.0-beta.2"
+VERSION="0.3.0-beta.3"
 ARCHITECTURES={"armeabi-v7a","arm64-v8a","x86_64"}
 
 
@@ -52,7 +52,7 @@ def prepare(android,windows,output):
               "android":apk_manifest,"windows":exe_manifest}
     (output/"release-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     (output/"START-HERE.txt").write_text(
-        "Always DSTU 0.3.0-beta.2 — тестовая версия\n\n"
+        "Always DSTU 0.3.0-beta.3 — тестовая версия\n\n"
         "Android: установите файл android-universal.apk. Android 7.0+; ARM32, ARM64, x86-64.\n"
         "Windows x64: запустите EXE. Python и локальный PostgreSQL не нужны.\n"
         "На первом запуске нужен интернет. Выберите ник и группу в профиле.\n"
@@ -61,6 +61,7 @@ def prepare(android,windows,output):
         "Одна кнопка обновляет расписание, заметки и вложения. Загруженные данные доступны офлайн.\n"
         "Android-виджет: Профиль → Добавить виджет на рабочий стол; либо меню виджетов рабочего стола → Always DSTU.\n"
         "Виджет показывает сегодня из кэша, нажатие открывает приложение. Фоновых запросов в сеть у виджета нет.\n"
+        "Тема виджета настраивается отдельно: Как в системе / Светлая / Тёмная.\n"
         "До 15 сжатых фото на заметку; ещё не скачанные фото без сети недоступны.\n"
         "Не очищайте данные и не удаляйте приложение при неотправленных изменениях.\n"
         "Закрывайте предыдущую Windows-версию перед запуском новой. Не удаляйте каталог данных.\n"
@@ -74,8 +75,8 @@ def prepare(android,windows,output):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--android",default="dist/android-release-beta2",type=Path)
-    parser.add_argument("--windows",default="dist/windows-release-beta2",type=Path)
-    parser.add_argument("--output",default="dist/release-0.3.0-beta.2",type=Path)
+    parser.add_argument("--android",default="dist/android-release-beta3",type=Path)
+    parser.add_argument("--windows",default="dist/windows-release-beta3",type=Path)
+    parser.add_argument("--output",default="dist/release-0.3.0-beta.3",type=Path)
     args=parser.parse_args()
     prepare(args.android,args.windows,args.output)

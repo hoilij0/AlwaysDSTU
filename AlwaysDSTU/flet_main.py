@@ -56,6 +56,9 @@ class AlwaysDSTUFlet:
         self.page, self.workspace = page, workspace
         self.widget = widget
         self.widget_message = "Расписание из кэша, без текста заметок и фотографий."
+        self.widget_theme = "system"
+        self.widget_theme_field = None
+        self.widget_failed = False
         self.cloud = cloud
         self.cloud_ready = False
         self.cloud_message = "Облако ещё не подключено"
@@ -128,6 +131,13 @@ class AlwaysDSTUFlet:
 
     async def start(self):
         await self.perform(self.workspace.initialize, "Подключаем хранилище…")
+        if self.widget is not None:
+            try:
+                theme=await self.widget.get_theme()
+                if theme in ("system","light","dark"):
+                    self.widget_theme=theme
+            except Exception:
+                self.widget_message="Не удалось прочитать тему виджета. Повторите выбор темы в профиле."
         if self.workspace.ready:
             if self.cloud:
                 self.cloud_ready = await self.perform(self.cloud.initialize, "Открываем кэш общих заметок…", notify=False)
@@ -176,8 +186,10 @@ class AlwaysDSTUFlet:
         finally:
             self.busy = False
             self.render()
-        await self.publish_widget()
-        if ok and notify and self.status:
+        widget_ok=await self.publish_widget()
+        if self.widget is not None and self.workspace.ready and not widget_ok and notify:
+            self.page.show_dialog(ft.SnackBar(ft.Text("Данные приложения сохранены, но виджет не обновился. Проверьте раздел «Виджет» в профиле."),duration=4500))
+        elif ok and notify and self.status:
             self.page.show_dialog(ft.SnackBar(ft.Text(self.status), duration=2500))
         return ok
 
@@ -185,12 +197,45 @@ class AlwaysDSTUFlet:
         if self.widget is None or not self.workspace.ready:
             return False
         try:
-            await self.widget.publish(widget_snapshot(self.workspace,self.cloud if self.cloud_ready else None))
+            result=await self.widget.publish(widget_snapshot(self.workspace,self.cloud if self.cloud_ready else None))
+            if result is False:
+                raise ValueError("Widget update was not confirmed")
+            self.widget_failed=False
+            self.widget_message="Виджет обновлён из сохранённого расписания."
             return True
-        except Exception:
+        except Exception as exc:
             # Не сбрасывать основной кэш и не выдавать проблему виджета за потерю заметок.
             self.widget_message = "Виджет не обновился. Откройте приложение повторно; данные расписания сохранены."
+            self.widget_failed=True
+            logging.warning("Не обновлён виджет: %s",type(exc).__name__)
             return False
+
+    async def change_widget_theme(self,event):
+        selected=event.control.value
+        if self.widget is None or selected not in ("system","light","dark"):
+            return
+        try:
+            await self.widget.set_theme(selected)
+            self.widget_theme=selected
+            self.widget_message="Тема виджета сохранена. Она не меняет тему приложения."
+        except Exception:
+            self.widget_message="Не удалось сохранить тему виджета. Повторите выбор."
+        if self.widget_theme_field:
+            self.widget_theme_field.value=self.widget_theme
+        self.render()
+
+    def widget_profile_controls(self):
+        if self.widget is None:
+            return []
+        if self.widget_theme_field is None:
+            self.widget_theme_field=ft.Dropdown(label="Тема виджета",value=self.widget_theme,
+                options=[ft.DropdownOption(key="system",text="Как в системе"),
+                         ft.DropdownOption(key="light",text="Светлая"),ft.DropdownOption(key="dark",text="Тёмная")],
+                on_select=self.change_widget_theme)
+        self.widget_theme_field.value=self.widget_theme
+        return [ft.Text("Виджет",size=19,weight=ft.FontWeight.W_600),self.widget_theme_field,
+                ft.FilledTonalButton("Добавить на рабочий стол",icon=ft.Icons.WIDGETS_OUTLINED,on_click=event_for(self.add_home_widget)),
+                ft.Text(self.widget_message,color="#EF6464" if self.widget_failed else self.colors["muted"],size=12)]
 
     async def add_home_widget(self):
         if self.widget is None or self.busy:
@@ -980,9 +1025,7 @@ class AlwaysDSTUFlet:
                         color=c["muted"], size=12,visible=not self.native_mobile),
                 ft.Text("Нажмите на ФИО в карточке пары, чтобы открыть расписание преподавателя. Аналитика и архив заметок остаются в прежней версии.",
                         color=c["muted"], size=12),
-                *([ft.FilledTonalButton("Добавить виджет на рабочий стол",icon=ft.Icons.WIDGETS_OUTLINED,
-                        on_click=event_for(self.add_home_widget)),
-                   ft.Text(self.widget_message,color=c["muted"],size=12)] if self.widget is not None else []),
+                *self.widget_profile_controls(),
                 *self.cloud_profile_controls(),
             ], spacing=22, expand=True, padding=ft.Padding.only(top=12, bottom=20)),
         ], spacing=12))

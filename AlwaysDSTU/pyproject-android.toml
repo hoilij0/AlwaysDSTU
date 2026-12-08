@@ -15,7 +15,7 @@ dependencies = [
 org = "io.github.hoilij0"
 product = "Always DSTU Beta"
 bundle_id = "io.github.hoilij0.alwaysdstu.beta"
-build_number = 2
+build_number = 3
 
 [tool.flet.app]
 path = "."

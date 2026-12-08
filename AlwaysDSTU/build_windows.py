@@ -57,7 +57,7 @@ def main():
         "--file-description", "Always DSTU - internal beta", "--company-name", "AlwaysDSTU",
         "--distpath", str(output), "--yes"], cwd=stage, check=True)
     executable = output / "AlwaysDSTU-beta.exe"
-    manifest = dict(version="0.3.0-beta.2", artifact=executable.name,
+    manifest = dict(version="0.3.0-beta.3", artifact=executable.name,
                     sha256=hashlib.sha256(executable.read_bytes()).hexdigest(), source_files=list(SOURCES),
                     source_sha256={name: hashlib.sha256((stage / name).read_bytes()).hexdigest() for name in SOURCES},
                     tools={name: importlib.metadata.version(name) for name in ("flet", "flet-desktop", "pyinstaller", "truststore", "Pillow")},

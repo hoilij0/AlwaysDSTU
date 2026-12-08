@@ -19,7 +19,8 @@ def widget_snapshot(workspace,cloud=None):
         if key in seen or entry.lesson_date.isoformat() not in days:
             continue
         seen.add(key)
-        has_note=bool(entry.note_text)
+        # Граничные дни приходят как Lesson, без полей локальной заметки.
+        has_note=bool(getattr(entry,"note_text",""))
         if cloud:
             has_note=has_note or bool(cloud.notes_for(workspace.group,entry))
         days[entry.lesson_date.isoformat()].append(dict(

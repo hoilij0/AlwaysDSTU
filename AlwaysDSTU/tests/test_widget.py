@@ -7,7 +7,7 @@ import json
 import tempfile
 import unittest
 import zipfile
-from datetime import date
+from datetime import date,time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock,Mock
@@ -59,6 +59,31 @@ class WidgetSnapshotTests(unittest.TestCase):
         self.workspace.last_sync="not-a-date"
         self.assertEqual(widget_snapshot(self.workspace)["last_sync"],"")
 
+    def test_real_boundary_lesson_without_note_text_does_not_break_snapshot(self):
+        from schedule_api import Lesson
+        self.workspace.boundary_entries=[Lesson(date(2026,11,30),time(8,30),time(10,5),"Граничная пара")]
+        self.workspace.boundary_coverage=(date(2026,11,30),date(2027,1,3))
+        value=widget_snapshot(self.workspace)
+        self.assertTrue(value["days"]["2026-12-07"])
+        self.assertEqual(value["days"]["2026-11-30"][0]["subject"],"Граничная пара")
+        self.assertFalse(value["days"]["2026-11-30"][0]["has_note"])
+
+    def test_snapshot_after_real_file_repository_reload_with_boundary(self):
+        from schedule_api import Lesson
+        from file_repository import AtomicDocument,FileRepository
+        from schedule_workspace import ScheduleWorkspace
+        lessons=[Lesson(date(2026,12,7),time(8,30),time(10,5),"Декабрь"),
+                 Lesson(date(2026,11,30),time(8,30),time(10,5),"Ноябрь")]
+        with tempfile.TemporaryDirectory() as temporary:
+            repo=FileRepository(AtomicDocument(Path(temporary)/"app-state.json"))
+            repo.save_schedule("ВИС32",lessons[:1],full_response=lessons)
+            workspace=ScheduleWorkspace(repo,today=date(2026,12,7))
+            workspace.initialize()
+            value=widget_snapshot(workspace)
+            self.assertEqual(len(value["days"]["2026-12-07"]),1)
+            self.assertEqual(value["days"]["2026-11-30"][0]["subject"],"Ноябрь")
+            self.assertTrue(value["last_sync"])
+
 
 class WidgetWheelTests(unittest.TestCase):
     def test_reproducible_wheel_record_and_native_resources(self):
@@ -97,7 +122,8 @@ class WidgetFletTests(unittest.IsolatedAsyncioTestCase):
         self.page=SimpleNamespace(window=SimpleNamespace(),width=390,update=Mock(),show_dialog=Mock(),pop_dialog=Mock())
         workspace=create_demo_workspace(date(2026,12,7))
         workspace.initialize()
-        self.widget=SimpleNamespace(publish=AsyncMock(),pin=AsyncMock(return_value="requested"))
+        self.widget=SimpleNamespace(publish=AsyncMock(),pin=AsyncMock(return_value="requested"),
+                                    get_theme=AsyncMock(return_value="system"),set_theme=AsyncMock(return_value=True))
         self.app=AlwaysDSTUFlet(self.page,workspace,widget=self.widget)
 
     async def test_updates_after_successful_operation_without_changing_result(self):
@@ -128,3 +154,34 @@ class WidgetFletTests(unittest.IsolatedAsyncioTestCase):
         self.app.widget=None
         self.app.busy=False
         self.assertFalse(await self.app.publish_widget())
+
+    async def test_theme_is_independent_and_preserves_profile_draft(self):
+        await self.app.navigate("profile")
+        field=self.app.profile_fields[0]
+        field.value="Черновик ника"
+        await self.app.change_widget_theme(SimpleNamespace(control=SimpleNamespace(value="dark")))
+        self.widget.set_theme.assert_awaited_once_with("dark")
+        self.assertEqual(self.app.widget_theme,"dark")
+        self.assertEqual(self.app.workspace.theme,"light")
+        self.assertEqual(field.value,"Черновик ника")
+        self.assertEqual(self.app.widget_theme_field.value,"dark")
+
+    async def test_theme_save_failure_keeps_previous_theme(self):
+        self.widget.set_theme.side_effect=RuntimeError("SECRET_TEST")
+        await self.app.change_widget_theme(SimpleNamespace(control=SimpleNamespace(value="dark")))
+        self.assertEqual(self.app.widget_theme,"system")
+        self.assertNotIn("SECRET",self.app.widget_message)
+
+    async def test_theme_restores_from_native_preferences_at_start(self):
+        self.widget.get_theme.return_value="dark"
+        await self.app.start()
+        self.assertEqual(self.app.widget_theme,"dark")
+
+    async def test_publish_failure_is_visible_not_silently_reported_as_widget_success(self):
+        self.widget.publish.side_effect=RuntimeError("SECRET_TEST")
+        with self.assertLogs(level="WARNING") as records:
+            result=await self.app.perform(lambda:"saved","saving",notify=True)
+        self.assertTrue(result)
+        self.assertTrue(self.app.widget_failed)
+        self.page.show_dialog.assert_called_once()
+        self.assertNotIn("SECRET",str(records.output))
