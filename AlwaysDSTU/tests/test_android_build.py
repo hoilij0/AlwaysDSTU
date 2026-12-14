@@ -4,11 +4,13 @@ import json
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 from build_android import ANDROID_SOURCES,stage_android
 from cloud_api import CloudConfig
+from prepare_release import ARCHITECTURES, verify_universal_apk
 
 
 class AndroidBuildTests(unittest.TestCase):
@@ -23,6 +25,7 @@ class AndroidBuildTests(unittest.TestCase):
             config=tomllib.loads((stage/"pyproject.toml").read_text())
             self.assertEqual(config["tool"]["flet"]["app"]["module"],"mobile_main")
             self.assertFalse(config["tool"]["flet"]["android"]["split_per_abi"])
+            self.assertTrue(config["tool"]["flet"]["android"]["legacy_packaging"])
             self.assertEqual(config["tool"]["flet"]["android"]["min_sdk_version"],24)
             deps=config["project"]["dependencies"]
             self.assertFalse(any("psycopg" in dep or "truststore" in dep for dep in deps))
@@ -31,6 +34,22 @@ class AndroidBuildTests(unittest.TestCase):
             app=config["tool"]["flet"]["android"]["manifest_application"]
             self.assertEqual(app["allowBackup"],"false")
             self.assertEqual(app["usesCleartextTraffic"],"false")
+
+    def test_actual_payload_must_be_universal_and_compressed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"test.apk"
+            for abis,method in [({"arm64-v8a"},8),(ARCHITECTURES,0),(ARCHITECTURES,8)]:
+                with zipfile.ZipFile(path,"w",compression=method) as z:
+                    for name in ("AndroidManifest.xml","classes.dex","resources.arsc"):
+                        z.writestr(name,b"test")
+                    for abi in abis:
+                        for lib in ("libapp.so","libflutter.so","libpython3.12.so"):
+                            z.writestr(f"lib/{abi}/{lib}",b"\x7fELFtest")
+                if abis==ARCHITECTURES and method==8:
+                    verify_universal_apk(path)
+                else:
+                    with self.assertRaises(ValueError):
+                        verify_universal_apk(path)
 
     def test_android_tls_uses_certificate_bundle_without_disabling_verification(self):
         from schedule_api import _tls_context

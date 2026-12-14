@@ -14,7 +14,7 @@ from build_windows import SOURCES,stage_sources
 from cloud_api import CloudConfig
 from android_signing import sign_apk,signing_environment
 from build_widget import build_widget_wheel,widget_sources,WIDGET_ROOT
-from prepare_release import VERSION, ARCHITECTURES
+from prepare_release import VERSION, ARCHITECTURES, verify_universal_apk
 
 ANDROID_SOURCES=tuple(name for name in SOURCES if name!="portable_main.py")+("mobile_main.py","mobile_storage.py")
 
@@ -35,8 +35,6 @@ def stage_android(root,stage,config):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output",default="dist/android-beta")
-    parser.add_argument("--arch",nargs="+",choices=("armeabi-v7a","arm64-v8a","x86_64"),default=["armeabi-v7a","arm64-v8a","x86_64"])
-    parser.add_argument("--split-per-abi",action="store_true",help="Отдельные тестовые APK вместо одного универсального")
     parser.add_argument("--release-sign",action="store_true",help="Подписать постоянным локальным ключом; секреты не передаются Flet")
     args=parser.parse_args()
     root=Path(__file__).resolve().parent
@@ -51,25 +49,24 @@ def main():
     stage=Path(tempfile.mkdtemp(prefix="AlwaysDSTU-android-"))
     stage_android(root,stage,CloudConfig.load())
     print(f"Android staging: {stage}",flush=True)
-    command=[sys.executable,"-m","flet.cli","build","apk","--arch",*args.arch,
-        "--output",str(output),"--yes","--no-rich-output","--skip-flutter-doctor"]
-    if args.split_per_abi:
-        command.append("--split-per-abi")
+    raw=stage/"apk-output"
+    command=[sys.executable,"-m","flet.cli","build","apk","--arch",*sorted(ARCHITECTURES),
+        "--output",str(raw),"--yes","--no-rich-output","--skip-flutter-doctor"]
     subprocess.run(command,cwd=stage,check=True)
-    artifacts=list(output.glob("*.apk"))
-    if not artifacts:
-        raise ValueError("Сборщик не вернул APK.")
-    universal = not args.split_per_abi and set(args.arch) == ARCHITECTURES
+    artifacts=list(raw.glob("*.apk"))
+    if len(artifacts)!=1:
+        raise ValueError("Ожидается один универсальный APK.")
+    verify_universal_apk(artifacts[0])
+    output.mkdir(parents=True,exist_ok=False)
     certificate=None
     if args.release_sign:
-        signed=[]
-        for path in artifacts:
-            suffix = path.stem if args.split_per_abi else "universal" if universal else "-".join(args.arch)
-            target=output/f"AlwaysDSTU-{VERSION}-android-{suffix}.apk"
-            certificate=sign_apk(path,target,root)
-            signed.append(target)
-        artifacts=signed
-    manifest=dict(version=VERSION,architectures=args.arch,universal=universal,
+        target=output/f"AlwaysDSTU-{VERSION}-android-universal.apk"
+        certificate=sign_apk(artifacts[0],target,root)
+    else:
+        target=output/artifacts[0].name
+        shutil.copy2(artifacts[0],target)
+    artifacts=[target]
+    manifest=dict(version=VERSION,architectures=sorted(ARCHITECTURES),universal=True,
         signing="release" if args.release_sign else "debug",certificate_sha256=certificate,
         artifacts={path.name:hashlib.sha256(path.read_bytes()).hexdigest() for path in artifacts},
         source_sha256={name:hashlib.sha256((stage/name).read_bytes()).hexdigest() for name in ANDROID_SOURCES},

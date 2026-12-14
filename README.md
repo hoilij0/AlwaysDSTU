@@ -1,7 +1,7 @@
 <p align="center"><img src="AlwaysDSTU/assets/icon.png" width="86" alt=""></p>
 <h1 align="center">Always DSTU</h1>
 <p align="center">Расписание ДГТУ для Android и Windows. Посмотрите, где следующая пара, даже без интернета.</p>
-<p align="center"><a href="https://github.com/hoilij0/AlwaysDSTU/releases/tag/v0.3.0-beta.5"><b>Скачать 0.3.0-beta.5</b></a> · <a href="AlwaysDSTU/BETA5.md">Проверить обновление</a> · <a href="AlwaysDSTU/README.md">Запустить из исходников</a></p>
+<p align="center"><a href="https://github.com/hoilij0/AlwaysDSTU/releases/tag/v0.3.0-beta.6"><b>Скачать 0.3.0-beta.6</b></a> · <a href="AlwaysDSTU/BETA5.md">Проверить обновление</a> · <a href="AlwaysDSTU/README.md">Запустить из исходников</a></p>
 
 <p align="center">
   <img src="assets/beta5/mobile.png" width="29%" alt="Занятия и заметка на понедельник">
@@ -14,13 +14,12 @@
 
 | Система | Файл | Размер |
 | --- | --- | ---: |
-| Android 7+ на ARM64, включая Xiaomi 13T | [Скачать APK для ARM64](https://github.com/hoilij0/AlwaysDSTU/releases/download/v0.3.0-beta.5/AlwaysDSTU-0.3.0-beta.5-android-arm64-v8a.apk) | 61,8 МБ |
-| Android 7+, если процессор неизвестен | [Скачать универсальный APK](https://github.com/hoilij0/AlwaysDSTU/releases/download/v0.3.0-beta.5/AlwaysDSTU-0.3.0-beta.5-android-universal.apk) | 154,4 МБ |
-| Windows x64 | [Скачать EXE](https://github.com/hoilij0/AlwaysDSTU/releases/download/v0.3.0-beta.5/AlwaysDSTU-0.3.0-beta.5-windows-x64.exe) | 70,1 МБ |
+| Android 7+ · ARM32, ARM64 и x86-64 | [Скачать универсальный APK](https://github.com/hoilij0/AlwaysDSTU/releases/download/v0.3.0-beta.6/AlwaysDSTU-0.3.0-beta.6-android-universal.apk) | 70,0 МБ |
+| Windows x64 | [Скачать EXE](https://github.com/hoilij0/AlwaysDSTU/releases/download/v0.3.0-beta.6/AlwaysDSTU-0.3.0-beta.6-windows-x64.exe) | 70,1 МБ |
 
-Выберите один APK. Если приложение уже стоит, установите обновление поверх него, чтобы сохранить профиль и неотправленные заметки. На Windows закройте старую версию и запустите EXE. Python и PostgreSQL устанавливать не нужно.
+Для всех поддерживаемых устройств используется один APK. Дождитесь окончания загрузки и откройте его из папки «Загрузки». Если приложение уже стоит, установите обновление поверх него, чтобы сохранить профиль и неотправленные заметки. На Windows закройте старую версию и запустите EXE. Python и PostgreSQL устанавливать не нужно.
 
-**Это бета-версия.** Оба APK подписаны ключом проекта. У EXE нет подписи издателя. [Контрольные суммы](https://github.com/hoilij0/AlwaysDSTU/releases/download/v0.3.0-beta.5/SHA256SUMS.txt) и [ограничения выпуска](AlwaysDSTU/RELEASE_NOTES.md) доступны до установки.
+**Это бета-версия.** Оба APK подписаны ключом проекта. У EXE нет подписи издателя. [Контрольные суммы](https://github.com/hoilij0/AlwaysDSTU/releases/download/v0.3.0-beta.6/SHA256SUMS.txt) и [ограничения выпуска](AlwaysDSTU/RELEASE_NOTES.md) доступны до установки.
 
 ## Первый день с приложением
 

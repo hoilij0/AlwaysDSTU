@@ -4,10 +4,30 @@ import argparse
 import hashlib
 import json
 import shutil
+import zipfile
 from pathlib import Path
 
-VERSION="0.3.0-beta.5"
+VERSION="0.3.0-beta.6"
 ARCHITECTURES={"armeabi-v7a","arm64-v8a","x86_64"}
+
+
+def verify_universal_apk(path):
+    """Check actual packaged libraries, not just the requested ABI list."""
+    required={"libapp.so","libflutter.so","libpython3.12.so"}
+    with zipfile.ZipFile(path) as apk:
+        names=set(apk.namelist())
+        if not {"AndroidManifest.xml","classes.dex","resources.arsc"} <= names:
+            raise ValueError("Неполный APK.")
+        if len(names)!=len(apk.infolist()) or apk.testzip() is not None:
+            raise ValueError("Нарушена целостность APK.")
+        for abi in ARCHITECTURES:
+            for lib in required:
+                name=f"lib/{abi}/{lib}"
+                if name not in names or apk.getinfo(name).compress_type!=zipfile.ZIP_DEFLATED:
+                    raise ValueError("Не найдена сжатая библиотека "+name)
+                with apk.open(name) as stream:
+                    if stream.read(4)!=b"\x7fELF":
+                        raise ValueError("Некорректная библиотека "+name)
 
 
 def sha256(path):
@@ -38,35 +58,22 @@ def validate_builds(android,windows):
     return android/name,windows/exe_name,apk_manifest,exe_manifest
 
 
-def prepare(android,windows,output,arm64=None):
+def prepare(android,windows,output):
     if output.exists():
         raise ValueError("Каталог релиза уже существует. Перезапись запрещена.")
     apk,exe,apk_manifest,exe_manifest=validate_builds(android,windows)
     artifacts={apk.name:apk,f"AlwaysDSTU-{VERSION}-windows-x64.exe":exe}
-    if arm64:
-        mobile=json.loads((arm64/"build-manifest.json").read_text(encoding="utf-8"))
-        name=f"AlwaysDSTU-{VERSION}-android-arm64-v8a.apk"
-        # config_sha256 включает уникальный путь к wheel во временной папке каждой сборки.
-        keys=("version","signing","certificate_sha256","source_sha256","widget_source_sha256","tools")
-        if (mobile["architectures"]!=["arm64-v8a"] or mobile["universal"]
-                or any(mobile[k]!=apk_manifest[k] for k in keys)
-                or mobile["artifacts"]!={name:sha256(arm64/name)}):
-            raise ValueError("Сборка ARM64 не соответствует универсальному APK.")
-        artifacts[name]=arm64/name
     output.mkdir(parents=True,exist_ok=False)
     for name,source in artifacts.items():
         shutil.copy2(source,output/name)
     (output/"SHA256SUMS.txt").write_text("".join(f"{sha256(output/name)}  {name}\n" for name in artifacts),encoding="utf-8")
     manifest={"version":VERSION,"prerelease":True,"published":False,
               "android":apk_manifest,"windows":exe_manifest}
-    if arm64:
-        manifest["android_arm64"]=mobile
     (output/"release-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
-    hint="Для ARM64 можно выбрать меньший android-arm64-v8a.apk вместо универсального.\n" if arm64 else ""
     (output/"START-HERE.txt").write_text(
         f"Always DSTU {VERSION} — тестовая версия\n\n"
         "Android: установите файл android-universal.apk. Android 7.0+; ARM32, ARM64, x86-64.\n"
-        f"{hint}Windows x64: запустите EXE. Python и локальный PostgreSQL не нужны.\n"
+        "Windows x64: запустите EXE. Python и локальный PostgreSQL не нужны.\n"
         "На первом запуске нужен интернет. Выберите ник и группу в профиле.\n"
         "Для своих заметок на обоих устройствах получите код в профиле ПК и привяжите телефон.\n"
         "Сделайте привязку до создания собственных заметок на новом устройстве. Ник не подтверждает владельца.\n"
@@ -93,9 +100,8 @@ def prepare(android,windows,output,arm64=None):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--android",default="dist/android-release-beta5",type=Path)
-    parser.add_argument("--windows",default="dist/windows-release-beta5",type=Path)
+    parser.add_argument("--android",default="dist/android-release-beta6",type=Path)
+    parser.add_argument("--windows",default="dist/windows-release-beta6",type=Path)
     parser.add_argument("--output",default="dist/release-"+VERSION,type=Path)
-    parser.add_argument("--arm64",type=Path)
     args=parser.parse_args()
-    prepare(args.android,args.windows,args.output,args.arm64)
+    prepare(args.android,args.windows,args.output)

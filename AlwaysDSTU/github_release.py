@@ -69,8 +69,6 @@ def publish(api,directory,notes):
         raise ValueError("Неверная версия набора.")
     names={f"AlwaysDSTU-{VERSION}-android-universal.apk",f"AlwaysDSTU-{VERSION}-windows-x64.exe",
            "SHA256SUMS.txt","START-HERE.txt","release-manifest.json"}
-    if "android_arm64" in manifest:
-        names.add(f"AlwaysDSTU-{VERSION}-android-arm64-v8a.apk")
     if {p.name for p in directory.iterdir()}!=names:
         raise ValueError("В каталоге релиза есть лишние или отсутствующие файлы.")
     sums={line.split("  ",1)[1]:line.split("  ",1)[0] for line in (directory/"SHA256SUMS.txt").read_text().splitlines()}

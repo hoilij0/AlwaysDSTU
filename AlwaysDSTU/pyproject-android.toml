@@ -15,7 +15,7 @@ dependencies = [
 org = "io.github.hoilij0"
 product = "Always DSTU Beta"
 bundle_id = "io.github.hoilij0.alwaysdstu.beta"
-build_number = 5
+build_number = 6
 
 [tool.flet.app]
 path = "."
@@ -24,6 +24,8 @@ module = "mobile_main"
 [tool.flet.android]
 min_sdk_version = 24
 split_per_abi = false
+# Compress native libraries. Android extracts the matching ABI at install time.
+legacy_packaging = true
 
 [tool.flet.android.permission]
 "android.permission.INTERNET" = true
