@@ -13,7 +13,8 @@ article{background:white;padding:10px 12px;border-radius:8px;margin-top:6px}b{co
 <main></main>
 <p>Учебный план из 12 задач. Этапы ЛР3–6 восстановлены по отчётам. Проверка Android на личном телефоне в план лабораторных работ не входит.</p>
 <script>
-const cards=['Схема базы данных','Таблицы PostgreSQL','Каркас приложения','Ник и выбор группы','Загрузка и кэш расписания','Календарь и список пар','Сохранение заметки','Заметка в карточке пары','Правка и удаление заметок','Число пар и учебное время','Сравнение расписаний','Ручное тестирование'];
+const cards=['Схема базы данных','Таблицы PostgreSQL','Каркас приложения','Ник и выбор группы','Кэш расписания','Календарь и список пар','Сохранение заметки','Заметка в карточке пары','Правка и удаление заметок','Число пар и учебное время','Сравнение расписаний','Ручное тестирование'];
+const codes=['ФЗ-01, 02','ФЗ-02','ЛР5','ФЗ-01','ФЗ-01, 02','ФЗ-03','ФЗ-01, 02','ФЗ-03','ФЗ-04','ФЗ-05','ФЗ-05','ЛР7'];
 const stages={3:[0,3],4:[2,3],5:[3,3],6:[11,12],7:[12,12]};
 const stage=Number(new URLSearchParams(location.search).get('lab'))||7;
 const active=Object.hasOwn(stages,stage)?stage:7;
@@ -24,7 +25,7 @@ for(const n of Object.keys(stages)){
 const [done,start]=stages[active];
 [['Очередь',start,12],['В работе',done,start],['Готово',0,done]].forEach(([name,a,b])=>{
  const col=document.createElement('section');
- col.innerHTML='<h2>'+name+'<span>'+(b-a)+'</span></h2>'+cards.slice(a,b).map((text,i)=>'<article><b>'+String(a+i+1).padStart(2,'0')+'</b>'+text+'</article>').join('');
+ col.innerHTML='<h2>'+name+'<span>'+(b-a)+'</span></h2>'+cards.slice(a,b).map((text,i)=>'<article><b>'+codes[a+i]+'</b>'+text+'</article>').join('');
  document.querySelector('main').append(col);
 });
 </script></html>
