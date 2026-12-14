@@ -217,6 +217,29 @@ class FileRepository:
     def save_mobile_preview(self, enabled):
         self.document.update(lambda payload: payload["settings"].update(mobile_preview=bool(enabled)))
 
+    def help_hidden(self):
+        return self._setting("help_hidden", False) is True
+
+    def save_help_hidden(self, hidden):
+        self.document.update(lambda payload: payload["settings"].update(help_hidden=bool(hidden)))
+
+    def save_widget_teacher(self, teacher_id):
+        def action(payload):
+            if teacher_id is not None and str(teacher_id) not in payload["teachers"]["months"]:
+                raise ValueError("Сначала загрузите расписание преподавателя.")
+            payload["settings"]["widget_teacher_id"] = teacher_id
+        self.document.update(action)
+
+    def widget_teacher_month(self):
+        payload = self.document.read()
+        teacher_id = payload["settings"].get("widget_teacher_id")
+        if teacher_id is None:
+            return None
+        raw = payload["teachers"]["months"].get(str(teacher_id))
+        if not raw:
+            raise ValueError("Выбранное расписание преподавателя недоступно.")
+        return decode_teacher_month(raw)
+
     def save_profile_settings(self, nickname, group_name, theme):
         nickname, group_name = nickname.strip(), group_name.strip()
         if not 1 <= len(nickname) <= 50 or not 1 <= len(group_name) <= 100 or theme not in ("light", "dark"):
@@ -363,6 +386,11 @@ class FileRepository:
                              row["subject"], row["note_text"], row["author_name"]) for row in self._group(group_name)["archive"]]
 
 
+def decode_teacher_month(raw):
+    return TeacherMonth(Teacher(**raw["teacher"]), raw["month"], datetime.fromisoformat(raw["downloaded_at"]),
+                        [decode_lesson(item, TeacherLesson) for item in raw["lessons"]])
+
+
 class FileTeacherRepository:
     def __init__(self, document):
         self.document = document
@@ -382,8 +410,7 @@ class FileTeacherRepository:
         raw = self.document.read()["teachers"]["months"].get(str(teacher_id))
         if not raw or raw["month"] != month:
             return None
-        return TeacherMonth(Teacher(**raw["teacher"]), month, datetime.fromisoformat(raw["downloaded_at"]),
-                            [decode_lesson(item, TeacherLesson) for item in raw["lessons"]])
+        return decode_teacher_month(raw)
 
     def save_month(self, teacher, month, lessons):
         if date.fromisoformat(month + "-01").strftime("%Y-%m") != month or not lessons or any(

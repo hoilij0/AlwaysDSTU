@@ -1,6 +1,24 @@
 """Минимальная копия расписания для рабочего стола: без текста заметок/фото/сессий."""
 
+from calendar import monthrange
 from datetime import datetime,timedelta
+
+
+def teacher_widget_snapshot(snapshot, theme):
+    """Группы преподавателя видны в строках, студенческие заметки не передаются."""
+    first = datetime.strptime(snapshot.month, "%Y-%m").date()
+    days = {(first + timedelta(days=i)).isoformat(): []
+            for i in range(monthrange(first.year, first.month)[1])}
+    for entry in sorted(snapshot.lessons, key=lambda e: (e.lesson_date, e.start_time, e.group_name)):
+        day = entry.lesson_date.isoformat()
+        if day in days:
+            row = dict(start=entry.start_time.strftime("%H:%M"), end=entry.end_time.strftime("%H:%M"),
+                       subject=" · ".join(filter(None, (entry.group_name, entry.subject)))[:180],
+                       room=entry.room[:80], has_note=False)
+            if row not in days[day]:
+                days[day].append(row)
+    return dict(schema=1, group=snapshot.teacher.name[:100], theme=theme,
+                last_sync=snapshot.downloaded_at.strftime("%d.%m %H:%M"), days=days)
 
 
 def widget_snapshot(workspace,cloud=None):

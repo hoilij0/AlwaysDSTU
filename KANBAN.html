@@ -1,51 +1,30 @@
-<!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Канбан-доска Always DSTU</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 32px; background: #f2f5fa; color: #17243a; font: 15px/1.4 'Segoe UI', sans-serif; }
-    main { max-width: 1450px; margin: auto; }
-    h1 { margin: 0 0 6px; font-size: 28px; }
-    .intro { color: #526681; margin: 0 0 24px; }
-    .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; align-items: start; }
-    section { background: #e8eef7; border-radius: 14px; padding: 16px; }
-    h2 { margin: 0 0 14px; font-size: 19px; }
-    article { background: white; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; border-left: 4px solid #7896c0; }
-    article:last-child { margin-bottom: 0; }
-    .doing article { border-color: #e7aa36; }
-    .done article { border-color: #32a36d; }
-    .tag { color: #516c91; font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px; }
-    .small { font-size: 13px; color: #526681; margin: 20px 0 0; }
-    @media(max-width: 800px) { body { padding: 18px; } .board { grid-template-columns: 1fr; } }
-  </style>
-</head>
-<body><main>
-  <h1>Always DSTU — Канбан-доска</h1>
-  <p class="intro">Состояние проекта на этапе ЛР6 · Настольный прототип · ВИС32</p>
-  <div class="board">
-    <section><h2>Очередь</h2>
-      <article><span class="tag">Инфраструктура</span>Подготовить Android-версию после согласования настольного прототипа</article>
-      <article><span class="tag">ЛР7 · тестирование</span>Провести три ручных теста и оформить результаты</article>
-      <article><span class="tag">ЛР7 · документация</span>Собрать итоговую пояснительную записку</article>
-    </section>
-    <section class="doing"><h2>В работе</h2>
-      <article><span class="tag">ФЗ-01–ФЗ-05 · ЛР6</span>Подготовить отчёт с демонстрацией рабочего сценария</article>
-      <article><span class="tag">ФЗ-02 · синхронизация</span>Проверить работу с API и кэшем на компьютерах участников</article>
-      <article><span class="tag">ФЗ-03 · интерфейс</span>Согласовать с преподавателем показ заметки на карточке вместо таблицы</article>
-      <article><span class="tag">Команда</span>Проверить чистую установку и запуск проекта у участников</article>
-    </section>
-    <section class="done"><h2>Готово</h2>
-      <article><span class="tag">ЛР4 · ФЗ-01, ФЗ-02</span>Спроектировать и создать таблицы PostgreSQL</article>
-      <article><span class="tag">ЛР5 · инфраструктура</span>Создать и запустить настольный каркас приложения</article>
-      <article><span class="tag">ФЗ-01, ФЗ-02</span>Выбрать группу, получать расписание и сохранять снимок в кэш</article>
-      <article><span class="tag">ФЗ-03</span>Показать неделю и карточки занятий выбранного дня</article>
-      <article><span class="tag">ФЗ-01–ФЗ-04</span>Добавить, показать, изменить и удалить локальную заметку</article>
-      <article><span class="tag">ФЗ-05</span>Рассчитать нагрузку и показать изменения расписания</article>
-    </section>
-  </div>
-  <p class="small">Доска хранится в репозитории. Чтобы обновить статус, перенесите соответствующий блок article в нужную секцию файла KANBAN.html и внесите изменение в Git. Метки «Готово» означают реализованный настольный прототип, а не итоговую приёмку проекта.</p>
-</main></body>
-</html>
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Always DSTU · Доска проекта</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#f3f6fb;color:#14263e;font:21px Arial;max-width:1550px;padding:24px}
+header,nav,main{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:30px;margin:0}a{padding:9px 14px;text-decoration:none;color:#154490;border-radius:10px}
+[aria-current]{background:#205cc5;color:white}main{align-items:stretch;margin-top:22px}
+section{flex:1;background:#e6edf7;padding:12px;border-radius:15px}h2{font-size:23px;margin:4px 6px 16px;color:#425675}section+section h2{color:#995200}section:last-child h2{color:#096450}
+article{background:white;padding:10px 12px;border-radius:8px;margin-top:6px}b{color:#52709b;margin-right:10px;font:18px Arial}span{float:right}p{font-size:19px;color:#415674;margin:14px 0 0}
+@media(max-width:1100px){header,main{display:block}nav{margin-top:15px;flex-wrap:wrap}section{margin-bottom:10px}}
+</style>
+<header><h1>Always DSTU · ВИС32</h1><nav aria-label="Этап проекта"></nav></header>
+<main></main>
+<p>Учебный план из 12 задач. Этапы ЛР3–6 восстановлены по отчётам. Проверка Android на личном телефоне в план лабораторных работ не входит.</p>
+<script>
+const cards=['Схема базы данных','Таблицы PostgreSQL','Каркас приложения','Ник и выбор группы','Загрузка и кэш расписания','Календарь и список пар','Сохранение заметки','Заметка в карточке пары','Правка и удаление заметок','Число пар и учебное время','Сравнение расписаний','Ручное тестирование'];
+const stages={3:[0,3],4:[2,3],5:[3,3],6:[11,12],7:[12,12]};
+const stage=Number(new URLSearchParams(location.search).get('lab'))||7;
+const active=Object.hasOwn(stages,stage)?stage:7;
+for(const n of Object.keys(stages)){
+ const a=document.createElement('a');a.href='?lab='+n;a.textContent='ЛР '+n;
+ if(+n===active)a.setAttribute('aria-current','page');document.querySelector('nav').append(a);
+}
+const [done,start]=stages[active];
+[['Очередь',start,12],['В работе',done,start],['Готово',0,done]].forEach(([name,a,b])=>{
+ const col=document.createElement('section');
+ col.innerHTML='<h2>'+name+'<span>'+(b-a)+'</span></h2>'+cards.slice(a,b).map((text,i)=>'<article><b>'+String(a+i+1).padStart(2,'0')+'</b>'+text+'</article>').join('');
+ document.querySelector('main').append(col);
+});
+</script></html>

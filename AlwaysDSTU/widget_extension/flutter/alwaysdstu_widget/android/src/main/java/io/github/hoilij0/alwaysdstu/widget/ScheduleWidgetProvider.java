@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Build;
@@ -14,13 +15,32 @@ import android.view.View;
 import android.widget.RemoteViews;
 import java.io.File;
 import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.util.Calendar;
 import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** A read-only native widget, independent of the Python/Flutter process. */
 public final class ScheduleWidgetProvider extends AppWidgetProvider {
+    private static final String NAV = "io.github.hoilij0.alwaysdstu.widget.NAV.";
+    private static final String PREFS = "alwaysdstu.widget";
+
+    private static String key(Calendar day) {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(day.getTime());
+    }
+
+    private static PendingIntent navigation(Context context, int id, String command) {
+        Intent intent = new Intent(context, ScheduleWidgetProvider.class).setAction(NAV + command)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+        return PendingIntent.getBroadcast(context, id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    @Override public void onDeleted(Context context, int[] ids) {
+        SharedPreferences.Editor editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        for (int id : ids) editor.remove("offset" + id).remove("base" + id).remove("row" + id);
+        editor.apply();
+    }
     public static void updateAll(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         for (int id : manager.getAppWidgetIds(new ComponentName(context, ScheduleWidgetProvider.class))) update(context, manager, id);
@@ -32,8 +52,29 @@ public final class ScheduleWidgetProvider extends AppWidgetProvider {
         update(context, manager, id);
     }
     @Override public void onReceive(Context context, Intent intent) {
-        super.onReceive(context, intent);
         String action = intent.getAction();
+        if (action != null && action.startsWith(NAV)) {
+            int id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+            AppWidgetManager manager = AppWidgetManager.getInstance(context);
+            if (id == AppWidgetManager.INVALID_APPWIDGET_ID || manager.getAppWidgetInfo(id) == null) return;
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String today = key(Calendar.getInstance());
+            boolean sameDay = today.equals(prefs.getString("base" + id, ""));
+            int offset = sameDay ? prefs.getInt("offset" + id, 0) : 0;
+            int row = 0;
+            switch (action.substring(NAV.length())) {
+                case "prev": offset--; break;
+                case "next": offset++; break;
+                case "today": offset = 0; break;
+                case "more": row = sameDay ? prefs.getInt("row" + id, 0) + 1 : 0; break;
+                default: return;
+            }
+            prefs.edit().putString("base" + id, today).putInt("offset" + id, Math.max(-366, Math.min(366, offset)))
+                    .putInt("row" + id, row).apply();
+            update(context, manager, id);
+            return;
+        }
+        super.onReceive(context, intent);
         if (Intent.ACTION_DATE_CHANGED.equals(action) || Intent.ACTION_TIME_CHANGED.equals(action)
                 || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) updateAll(context);
     }
@@ -46,7 +87,8 @@ public final class ScheduleWidgetProvider extends AppWidgetProvider {
     }
     private static void update(Context context, AppWidgetManager manager, int id) {
         JSONObject data = snapshot(context);
-        String theme = context.getSharedPreferences("alwaysdstu.widget", Context.MODE_PRIVATE).getString("theme", "system");
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String theme = prefs.getString("theme", "system");
         boolean dark = "dark".equals(theme);
         int text = Color.parseColor(dark ? "#E9F0FC" : "#182A43");
         int muted = Color.parseColor(dark ? "#9CAFC9" : "#72829A");
@@ -55,18 +97,30 @@ public final class ScheduleWidgetProvider extends AppWidgetProvider {
         view.setInt(R.id.widget_root, "setBackgroundResource", "system".equals(theme) ? R.drawable.alwaysdstu_widget_bg_system
                 : dark ? R.drawable.alwaysdstu_widget_bg_dark : R.drawable.alwaysdstu_widget_bg);
         view.setTextViewText(R.id.widget_title, data.optString("group", "Расписание"));
-        Date now = new Date();
-        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(now);
-        view.setTextViewText(R.id.widget_date, new SimpleDateFormat("EEE, d MMM", new Locale("ru")).format(now));
+        Calendar selected = Calendar.getInstance();
+        boolean sameDay = key(selected).equals(prefs.getString("base" + id, ""));
+        int offset = sameDay ? prefs.getInt("offset" + id, 0) : 0;
+        selected.add(Calendar.DAY_OF_MONTH, offset);
+        String label = new SimpleDateFormat("EEE, d MMM", new Locale("ru")).format(selected.getTime());
+        view.setTextViewText(R.id.widget_date, label);
+        view.setContentDescription(R.id.widget_date, label + ". Нажмите, чтобы вернуться к сегодняшнему дню");
+        view.setOnClickPendingIntent(R.id.widget_prev, navigation(context, id, "prev"));
+        view.setOnClickPendingIntent(R.id.widget_next, navigation(context, id, "next"));
+        view.setOnClickPendingIntent(R.id.widget_date, navigation(context, id, "today"));
+        for (int target : new int[]{R.id.widget_prev,R.id.widget_next})
+            color(view,target,theme,accent,"#3169DB","#8AB0FF");
         color(view,R.id.widget_title,theme,text,"#182A43","#E9F0FC");
         for (int target : new int[]{R.id.widget_date,R.id.widget_empty,R.id.widget_footer}) color(view,target,theme,muted,"#72829A","#9CAFC9");
         view.removeAllViews(R.id.widget_rows);
         JSONObject days = data.optJSONObject("days");
-        JSONArray rows = days == null ? null : days.optJSONArray(today);
+        JSONArray rows = days == null ? null : days.optJSONArray(key(selected));
         int count = rows == null ? 0 : rows.length();
         int height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180);
-        int limit = Math.max(1, Math.min(8, (height - 58) / 43));
-        for (int index = 0; index < Math.min(count, limit); index++) {
+        float font = Math.max(1f, context.getResources().getConfiguration().fontScale);
+        int limit = Math.max(1, Math.min(8, (int) ((height - 68) / (40 * font))));
+        int pages = Math.max(1, (count + limit - 1) / limit);
+        int page = sameDay ? prefs.getInt("row" + id, 0) % pages : 0;
+        for (int index = page * limit; index < Math.min(count, (page + 1) * limit); index++) {
             JSONObject row = rows.optJSONObject(index);
             if (row == null) continue;
             RemoteViews item = new RemoteViews(context.getPackageName(), R.layout.alwaysdstu_widget_row);
@@ -80,14 +134,16 @@ public final class ScheduleWidgetProvider extends AppWidgetProvider {
             color(item,R.id.row_detail,theme,muted,"#72829A","#9CAFC9");
             view.addView(R.id.widget_rows, item);
         }
-        view.setViewVisibility(R.id.widget_empty, count == 0 ? View.VISIBLE : View.GONE);
+        view.setViewVisibility(R.id.widget_empty_block, count == 0 ? View.VISIBLE : View.GONE);
+        view.setViewVisibility(R.id.widget_rest, rows != null && count == 0 ? View.VISIBLE : View.GONE);
         view.setViewVisibility(R.id.widget_rows, count == 0 ? View.GONE : View.VISIBLE);
         view.setTextViewText(R.id.widget_empty, rows == null
-                ? "На сегодня нет данных\nОбновите расписание в приложении"
-                : "Сегодня пар нет");
+                ? "Нет данных на этот день\nОткройте расписание"
+                : offset == 0 ? "Сегодня пар нет" : "Свободный день");
         String sync = data.optString("last_sync");
         String footer = sync.isEmpty() ? "Открыть приложение" : "Обновлено " + sync;
-        if (count > limit) footer = "Ещё " + (count - limit) + " · " + footer;
+        if (pages > 1) footer = (page + 1) + "/" + pages + "  Следующие пары ›   ·   " + footer;
+        view.setOnClickPendingIntent(R.id.widget_footer, pages > 1 ? navigation(context, id, "more") : null);
         view.setTextViewText(R.id.widget_footer, footer);
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (launch != null) {

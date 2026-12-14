@@ -4,6 +4,13 @@ import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import java.io.OutputStream;
 import android.os.Build;
 import android.util.AtomicFile;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
@@ -36,9 +43,49 @@ public final class ScheduleWidgetPlugin implements FlutterPlugin, MethodChannel.
     @Override public void onReattachedToActivityForConfigChanges(ActivityPluginBinding binding) { activity = binding.getActivity(); }
     @Override public void onDetachedFromActivity() { activity = null; }
 
+    @android.annotation.TargetApi(29)
+    private static void savePhoto(ContentResolver resolver, String encoded) throws Exception {
+        if (encoded == null || encoded.length() > 1398104) throw new IllegalArgumentException();
+        byte[] jpeg = Base64.decode(encoded, Base64.NO_WRAP);
+        if (jpeg.length < 4 || jpeg.length > 1048576 || jpeg[0] != (byte)0xff || jpeg[1] != (byte)0xd8)
+            throw new IllegalArgumentException();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Images.Media.DISPLAY_NAME, "AlwaysDSTU-" + System.currentTimeMillis() + ".jpg");
+        values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+        values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Always DSTU");
+        values.put(MediaStore.Images.Media.IS_PENDING, 1);
+        Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) throw new java.io.IOException();
+        boolean published = false;
+        try {
+            try (OutputStream out = resolver.openOutputStream(uri, "w")) {
+                if (out == null) throw new java.io.IOException();
+                out.write(jpeg);
+            }
+            values.clear();
+            values.put(MediaStore.Images.Media.IS_PENDING, 0);
+            published = resolver.update(uri, values, null, null) == 1;
+            if (!published) throw new java.io.IOException();
+        } finally {
+            if (!published) resolver.delete(uri, null, null);
+        }
+    }
+
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
         try {
-            if ("publish".equals(call.method)) {
+            if ("save_to_gallery".equals(call.method)) {
+                if (Build.VERSION.SDK_INT < 29) { result.success("picker"); return; }
+                String encoded = call.argument("jpeg");
+                Context app = context;
+                new Thread(() -> {
+                    try {
+                        savePhoto(app.getContentResolver(), encoded);
+                        result.success("saved");
+                    } catch (Exception exception) {
+                        result.error("gallery_error", "Не удалось сохранить фото в галерею", null);
+                    }
+                }, "AlwaysDSTU-gallery").start();
+            } else if ("publish".equals(call.method)) {
                 String raw = call.argument("snapshot");
                 if (raw == null || raw.getBytes(StandardCharsets.UTF_8).length > 512000) throw new IllegalArgumentException();
                 JSONObject value = new JSONObject(raw);

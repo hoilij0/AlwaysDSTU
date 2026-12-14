@@ -69,6 +69,8 @@ def publish(api,directory,notes):
         raise ValueError("Неверная версия набора.")
     names={f"AlwaysDSTU-{VERSION}-android-universal.apk",f"AlwaysDSTU-{VERSION}-windows-x64.exe",
            "SHA256SUMS.txt","START-HERE.txt","release-manifest.json"}
+    if "android_arm64" in manifest:
+        names.add(f"AlwaysDSTU-{VERSION}-android-arm64-v8a.apk")
     if {p.name for p in directory.iterdir()}!=names:
         raise ValueError("В каталоге релиза есть лишние или отсутствующие файлы.")
     sums={line.split("  ",1)[1]:line.split("  ",1)[0] for line in (directory/"SHA256SUMS.txt").read_text().splitlines()}
@@ -80,8 +82,8 @@ def publish(api,directory,notes):
     if any(item["tag_name"]==tag for item in previous):
         raise ValueError("Релиз с таким тегом уже существует; автоматическая замена запрещена.")
     release=api.call("/releases",method="POST",payload={"tag_name":tag,"target_commitish":commit,
-        "name":"Always DSTU "+VERSION+" — Windows + Android widget","draft":True,"prerelease":True,
-        "body":notes.read_text(encoding="utf-8")})
+        "name":"Always DSTU "+VERSION+" · Android и Windows","draft":True,"prerelease":True,
+        "body":notes.read_text(encoding="utf-8-sig")})
     print("Created draft release:",release["id"],flush=True)
     url=release["upload_url"].split("{",1)[0]
     for name in sorted(names):

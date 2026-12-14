@@ -16,12 +16,14 @@ import tempfile
 from pathlib import Path
 
 from cloud_api import CloudConfig
+from prepare_release import VERSION
 
 
 SOURCES = (
     "portable_main.py", "flet_main.py", "file_repository.py", "database.py", "schedule_api.py",
     "schedule_workspace.py", "schedule_analysis.py", "teacher_workspace.py", "teacher_repository.py",
     "cloud_api.py", "cloud_notes.py", "cloud_storage.py", "note_images.py", "demo_workspace.py", "widget_snapshot.py",
+    "calendar_export.py",
 )
 
 
@@ -57,7 +59,7 @@ def main():
         "--file-description", "Always DSTU - internal beta", "--company-name", "AlwaysDSTU",
         "--distpath", str(output), "--yes"], cwd=stage, check=True)
     executable = output / "AlwaysDSTU-beta.exe"
-    manifest = dict(version="0.3.0-beta.3", artifact=executable.name,
+    manifest = dict(version=VERSION, artifact=executable.name,
                     sha256=hashlib.sha256(executable.read_bytes()).hexdigest(), source_files=list(SOURCES),
                     source_sha256={name: hashlib.sha256((stage / name).read_bytes()).hexdigest() for name in SOURCES},
                     tools={name: importlib.metadata.version(name) for name in ("flet", "flet-desktop", "pyinstaller", "truststore", "Pillow")},

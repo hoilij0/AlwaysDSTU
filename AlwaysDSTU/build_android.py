@@ -14,6 +14,7 @@ from build_windows import SOURCES,stage_sources
 from cloud_api import CloudConfig
 from android_signing import sign_apk,signing_environment
 from build_widget import build_widget_wheel,widget_sources,WIDGET_ROOT
+from prepare_release import VERSION, ARCHITECTURES
 
 ANDROID_SOURCES=tuple(name for name in SOURCES if name!="portable_main.py")+("mobile_main.py","mobile_storage.py")
 
@@ -58,16 +59,17 @@ def main():
     artifacts=list(output.glob("*.apk"))
     if not artifacts:
         raise ValueError("Сборщик не вернул APK.")
+    universal = not args.split_per_abi and set(args.arch) == ARCHITECTURES
     certificate=None
     if args.release_sign:
         signed=[]
         for path in artifacts:
-            suffix="universal" if not args.split_per_abi else path.stem
-            target=output/f"AlwaysDSTU-0.3.0-beta.3-android-{suffix}.apk"
+            suffix = path.stem if args.split_per_abi else "universal" if universal else "-".join(args.arch)
+            target=output/f"AlwaysDSTU-{VERSION}-android-{suffix}.apk"
             certificate=sign_apk(path,target,root)
             signed.append(target)
         artifacts=signed
-    manifest=dict(version="0.3.0-beta.3",architectures=args.arch,universal=not args.split_per_abi,
+    manifest=dict(version=VERSION,architectures=args.arch,universal=universal,
         signing="release" if args.release_sign else "debug",certificate_sha256=certificate,
         artifacts={path.name:hashlib.sha256(path.read_bytes()).hexdigest() for path in artifacts},
         source_sha256={name:hashlib.sha256((stage/name).read_bytes()).hexdigest() for name in ANDROID_SOURCES},

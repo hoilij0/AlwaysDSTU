@@ -18,6 +18,35 @@ from widget_snapshot import widget_snapshot
 
 
 class WidgetSnapshotTests(unittest.TestCase):
+    def test_pinned_teacher_survives_restart_and_can_return_to_group(self):
+        from file_repository import AtomicDocument, FileRepository, FileTeacherRepository
+        from schedule_api import Teacher, TeacherLesson
+        from widget_snapshot import teacher_widget_snapshot
+        teacher = Teacher(47, "Иванов И. И.", "SECRET_DEPARTMENT")
+        lesson = TeacherLesson(date(2026, 12, 7), time(8, 30), time(10, 5), "Алгебра", group_name="ВИС32")
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "app-state.json"
+            doc = AtomicDocument(path)
+            repo = FileRepository(doc)
+            self.assertIsNone(repo.widget_teacher_month())
+            FileTeacherRepository(doc).save_month(teacher, "2026-12", [lesson, lesson])
+            repo.save_widget_teacher(47)
+            with self.assertRaises(ValueError):
+                repo.save_widget_teacher(48)
+            restored = FileRepository(AtomicDocument(path))
+            value = teacher_widget_snapshot(restored.widget_teacher_month(), "dark")
+            self.assertEqual(value["group"], teacher.name)
+            self.assertEqual(value["theme"], "dark")
+            self.assertNotIn("SECRET_", json.dumps(value))
+            self.assertEqual(value["days"]["2026-12-06"], [])
+            self.assertNotIn("2027-01-01", value["days"])
+            rows = value["days"]["2026-12-07"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["subject"], "ВИС32 · Алгебра")
+            self.assertFalse(rows[0]["has_note"])
+            restored.save_widget_teacher(None)
+            self.assertIsNone(FileRepository(AtomicDocument(path)).widget_teacher_month())
+
     def setUp(self):
         self.workspace=create_demo_workspace(date(2026,12,7))
         self.workspace.initialize()
@@ -86,6 +115,20 @@ class WidgetSnapshotTests(unittest.TestCase):
 
 
 class WidgetWheelTests(unittest.TestCase):
+    def test_navigation_and_empty_day_resources_are_in_wheel(self):
+        from xml.etree import ElementTree as ET
+        with tempfile.TemporaryDirectory() as temporary:
+            with zipfile.ZipFile(build_widget_wheel(Path(temporary))) as archive:
+                def resource(suffix):
+                    return ET.fromstring(archive.read(next(n for n in archive.namelist() if n.endswith(suffix))))
+                layout = resource("/layout/alwaysdstu_widget.xml")
+                android = "{http://schemas.android.com/apk/res/android}"
+                views = {v.get(android+"id"): v for v in layout.iter()}
+                for name in ("prev", "next", "date", "empty_block", "footer", "rest"):
+                    self.assertIn("@+id/widget_"+name, views)
+                self.assertEqual(views["@+id/widget_rest"].get(android+"src"), "@drawable/alwaysdstu_rest")
+                self.assertEqual(resource("/drawable/alwaysdstu_rest.xml").tag, "vector")
+
     def test_reproducible_wheel_record_and_native_resources(self):
         with tempfile.TemporaryDirectory() as temporary:
             a=build_widget_wheel(Path(temporary)/"a")
@@ -125,6 +168,38 @@ class WidgetFletTests(unittest.IsolatedAsyncioTestCase):
         self.widget=SimpleNamespace(publish=AsyncMock(),pin=AsyncMock(return_value="requested"),
                                     get_theme=AsyncMock(return_value="system"),set_theme=AsyncMock(return_value=True))
         self.app=AlwaysDSTUFlet(self.page,workspace,widget=self.widget)
+
+    async def test_select_teacher_publish_and_restore_group_without_changing_profile(self):
+        app = self.app
+        group = app.workspace.group
+        saved = Mock()
+        app.workspace.repository.save_widget_teacher = saved
+        await app.open_teacher(app.workspace.day_entries()[0].teacher)
+        snapshot = app.teacher_workspace.snapshot
+        button = app.teacher_view().content.controls[1].controls[1]
+        self.assertFalse(button.disabled)
+        await button.on_click(None)
+        saved.assert_called_once_with(snapshot.teacher.remote_id)
+        published = self.widget.publish.await_args.args[0]
+        self.assertEqual(published["group"], snapshot.teacher.name)
+        self.assertEqual(app.workspace.group, group)
+        self.assertTrue(all(not row["has_note"] for rows in published["days"].values() for row in rows))
+        await app.set_widget_source(False)
+        saved.assert_called_with(None)
+        self.assertIsNone(app.widget_teacher)
+        self.assertEqual(self.widget.publish.await_args.args[0]["group"], group)
+
+    async def test_gallery_bridge_sends_only_the_jpeg_in_the_built_wheel(self):
+        import sys
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            path = build_widget_wheel(Path(folder))
+            with patch.object(sys, "path", [str(path), *sys.path]):
+                from alwaysdstu_widget import ScheduleWidget
+                jpeg = b"\xff\xd8" + bytes(range(256)) + b"\xff\xd9"
+                with patch.object(ScheduleWidget, "_invoke_method", new_callable=AsyncMock, return_value="saved") as invoke:
+                    self.assertEqual(await ScheduleWidget().save_to_gallery(jpeg), "saved")
+                    invoke.assert_awaited_once_with("save_to_gallery", {"jpeg": base64.b64encode(jpeg).decode("ascii")})
 
     async def test_updates_after_successful_operation_without_changing_result(self):
         self.assertTrue(await self.app.perform(lambda:"done","busy",notify=False))

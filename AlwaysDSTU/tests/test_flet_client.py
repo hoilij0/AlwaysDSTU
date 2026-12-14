@@ -37,6 +37,54 @@ class FletClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.app.compact)
         self.assertEqual(len(self.page.controls), 1)
 
+    async def test_open_month_from_header_and_choose_group_then_teacher_day(self):
+        from schedule_workspace import load_color
+        def find_cell(day):
+            rows = self.app.calendar_view().content.controls[1].controls[2:-1]
+            return next(cell for row in rows for cell in row.controls if cell.data == day)
+        await self.app.month_button(self.workspace.selected_day).on_click(None)
+        cell = find_cell(date(2026, 12, 8))
+        count = self.workspace.day_count(cell.data)
+        self.assertEqual(cell.content.controls[-1].value, str(count))
+        self.assertEqual(cell.content.controls[-1].color, load_color(count))
+        self.assertEqual(find_cell(date(2026, 12, 6)).content.controls[-1].value, "0")
+        await self.app.shift_calendar(1)
+        self.assertEqual(find_cell(date(2027, 1, 15)).content.controls[-1].value, "—")
+        await self.app.shift_calendar(-1)
+        await cell.on_click(None)
+        self.assertEqual(self.workspace.selected_day, date(2026, 12, 8))
+        await self.app.open_teacher("")
+        await self.app.teacher_results.controls[0].on_click(None)
+        await self.app.open_calendar(True)
+        await find_cell(date(2026, 12, 22)).on_click(None)
+        self.assertEqual(self.app.teacher_workspace.selected_day, date(2026, 12, 22))
+        self.assertEqual(self.workspace.selected_day, date(2026, 12, 8))
+
+    async def test_mini_preserves_window_and_selected_day_for_either_source(self):
+        for teacher in (False, True):
+            if teacher:
+                await self.app.open_teacher(self.workspace.day_entries()[0].teacher)
+            self.page.window.maximized = True
+            await self.app.open_mini()
+            self.assertTrue(self.page.window.always_on_top)
+            await self.app.move_mini(-1)
+            self.assertEqual(self.app.mini_day, date(2026, 12, 6))
+            self.assertEqual(self.workspace.selected_day, date(2026, 12, 7))
+            await self.app.close_mini()
+            self.assertTrue(self.page.window.maximized)
+            self.assertFalse(self.page.window.always_on_top)
+            self.assertEqual(self.page.window.width, 1180)
+
+    async def test_export_passes_bytes_to_system_picker_and_handles_cancel(self):
+        picker = SimpleNamespace(save_file=AsyncMock(return_value=None))
+        with patch("flet_main.ft.FilePicker", return_value=picker):
+            await self.app.save_calendar(False, "ics")
+            self.assertTrue(picker.save_file.call_args.kwargs["src_bytes"].startswith(b"BEGIN:VCALENDAR"))
+            self.page.show_dialog.assert_not_called()
+            await self.app.open_teacher(self.workspace.day_entries()[0].teacher)
+            await self.app.save_calendar(True, "xml")
+            self.assertIn(b"vevent", picker.save_file.call_args.kwargs["src_bytes"])
+
     async def test_preview_constrains_entire_layout(self):
         await self.app.toggle_preview(SimpleNamespace(control=SimpleNamespace(value=True)))
         self.assertTrue(self.app.compact)
@@ -252,12 +300,145 @@ class MobileFletTests(unittest.IsolatedAsyncioTestCase):
         self.app=AlwaysDSTUFlet(self.page,self.workspace)
         self.view=SimpleNamespace(confirm_pop=AsyncMock())
 
+    async def test_swipe_schedule_and_month(self):
+        async def swipe(delta):
+            control = self.app.swipe_surface(ft.Container())
+            await control.on_horizontal_drag_start(SimpleNamespace(global_position=ft.Offset(200, 80)))
+            await control.on_horizontal_drag_end(SimpleNamespace(global_position=ft.Offset(200 + delta, 80),
+                                                                velocity=ft.Offset(0, 0)))
+        await swipe(-120)
+        self.assertEqual(self.workspace.selected_day, date(2026, 12, 9))
+        await swipe(8)
+        self.assertEqual(self.workspace.selected_day, date(2026, 12, 9))
+        await self.app.open_calendar()
+        await swipe(-100)
+        self.assertEqual(self.app.calendar_month, date(2027, 1, 1))
+        await self.app.on_mobile_back(SimpleNamespace(control=self.view))
+        await swipe(70)
+        self.assertEqual(self.workspace.selected_day, date(2026, 12, 8))
+
+    async def test_photo_swipe_ignores_pinch_and_zoom_and_downloads_to_gallery(self):
+        self.app.widget = SimpleNamespace(save_to_gallery=AsyncMock(return_value="saved"))
+        self.app.photo_additions = [{"data": b"one"}, {"data": b"two"}]
+        await self.app.open_draft_photo(0)
+        async def swipe(scale, pointers):
+            v = self.app.viewer
+            await v.on_transform_changed(SimpleNamespace(control=v, scale=scale))
+            await v.on_interaction_start(SimpleNamespace(control=v, global_focal_point=ft.Offset(230, 120), pointer_count=1))
+            await v.on_interaction_update(SimpleNamespace(control=v, global_focal_point=ft.Offset(20, 140),
+                                                          pointer_count=pointers, scale=1))
+            await v.on_interaction_end(SimpleNamespace(control=v))
+        await swipe(2, 1)
+        await swipe(1, 2)
+        self.assertEqual(self.app.gallery_index, 0)
+        await swipe(1, 1)
+        self.assertEqual(self.app.gallery_index, 1)
+        with patch("flet_main.ft.FilePicker") as picker:
+            await self.app.save_photo()
+            picker.assert_not_called()
+        self.app.widget.save_to_gallery.assert_awaited_once_with(b"two")
+        self.assertIn("галерею", self.app.photo_message)
+        self.app.widget.save_to_gallery.return_value = "picker"
+        with patch("flet_main.ft.FilePicker", return_value=SimpleNamespace(save_file=AsyncMock())) as picker:
+            await self.app.save_photo()
+            self.assertEqual(picker.return_value.save_file.await_args.kwargs["src_bytes"], b"two")
+
+    async def test_first_run_help_persistence_and_profile_draft(self):
+        import tempfile
+        from pathlib import Path
+        from file_repository import FileRepository, AtomicDocument
+        from schedule_workspace import ScheduleWorkspace
+        with tempfile.TemporaryDirectory() as folder:
+            def client():
+                repo = FileRepository(AtomicDocument(Path(folder) / "state.json"))
+                return AlwaysDSTUFlet(self.page, ScheduleWorkspace(repo))
+            app = client()
+            await app.start()
+            self.assertTrue(app.help_open)
+            app.help_checkbox.value = True
+            await app.close_help()
+            other = client()
+            await other.start()
+            self.assertFalse(other.help_open)
+            self.assertEqual(other.route, "profile")
+            other.profile_fields[0].value = "Черновик"
+            await other.open_help()
+            other.help_checkbox.value = False
+            await other.on_mobile_back(SimpleNamespace(control=self.view))
+            self.assertFalse(other.help_open)
+            self.assertEqual(other.profile_fields[0].value, "Черновик")
+            self.assertFalse(other.workspace.repository.help_hidden())
+
+    async def test_refresh_leaves_navigation_enabled_and_preserves_input(self):
+        import asyncio
+        import threading
+        started, release = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        def slow():
+            loop.call_soon_threadsafe(started.set)
+            release.wait(5)
+        self.workspace.synchronize = Mock(side_effect=slow)
+        task = asyncio.create_task(self.app.synchronize())
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            self.assertFalse(self.page.controls[0].disabled)
+            self.assertTrue(self.app.refreshing)
+            await self.app.synchronize()
+            self.workspace.synchronize.assert_called_once()
+            await self.app.select_day(date(2026, 12, 7))
+            await self.app.open_note(self.workspace.day_entries()[0])
+            self.app.note_field.value = "Пока загружается"
+        finally:
+            release.set()
+            await task
+        self.assertFalse(self.app.refreshing)
+        self.assertEqual(self.workspace.selected_day, date(2026, 12, 7))
+        self.assertEqual(self.app.note_field.value, "Пока загружается")
+
     async def test_mobile_does_not_configure_desktop_window(self):
         self.assertTrue(self.app.native_mobile)
         self.assertFalse(hasattr(self.page.window,"min_width"))
         self.assertEqual(self.page.on_app_lifecycle_state_change,self.app.on_mobile_lifecycle)
         self.app.render()
         self.assertTrue(self.app.compact)
+
+    async def test_teacher_navigation_while_fetching_ignores_response_for_previous_month(self):
+        import asyncio
+        import threading
+        await self.app.open_teacher(self.workspace.day_entries()[0].teacher)
+        teacher = self.app.teacher_workspace
+        original = teacher.api.fetch_teacher_schedule
+        started, release = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        def delayed(*args):
+            loop.call_soon_threadsafe(started.set)
+            release.wait(5)
+            return original(*args)
+        teacher.api.fetch_teacher_schedule = delayed
+        task = asyncio.create_task(self.app.refresh_teacher())
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            await self.app.select_teacher_day(date(2027, 1, 15))
+        finally:
+            release.set()
+            await task
+        self.assertEqual(teacher.selected_day, date(2027, 1, 15))
+        self.assertIsNone(teacher.snapshot)
+        self.assertEqual(self.workspace.selected_day, date(2026, 12, 8))
+
+    async def test_mobile_back_from_zoom_preserves_draft_and_no_desktop_actions(self):
+        await self.app.open_mini()
+        self.assertIsNone(self.app.mini_window)
+        await self.app.open_note(self.workspace.day_entries()[0])
+        self.app.note_field.value = "Черновик"
+        self.app.photo_additions = [{"data": b"jpeg"}]
+        await self.app.open_draft_photo(0)
+        self.assertIsInstance(self.app.viewer, ft.InteractiveViewer)
+        await self.app.on_mobile_back(SimpleNamespace(control=self.view))
+        self.view.confirm_pop.assert_awaited_once_with(False)
+        self.assertFalse(self.app.gallery)
+        self.assertEqual(self.app.note_field.value, "Черновик")
+        self.assertEqual(self.app.route, "note")
 
     async def test_system_back_warns_about_unsaved_draft(self):
         await self.app.open_note(self.workspace.day_entries()[0])
@@ -318,6 +499,60 @@ class CloudFletTests(unittest.IsolatedAsyncioTestCase):
         await self.app.show_pair_input()
         self.assertEqual(self.app.pair_field.max_length, 40)
         self.assertTrue(self.app.compact)
+
+    async def test_cloud_refresh_cannot_overwrite_draft_or_save_over_newer_revision(self):
+        import asyncio
+        import threading
+        note_id = self.cloud.save_note("ВИС32", self.entry, "Версия 1")
+        await self.app.sync_cloud(silent=True)
+        original = self.cloud.synchronize
+        started, release = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        def delayed(*args):
+            loop.call_soon_threadsafe(started.set)
+            release.wait(5)
+            return original(*args)
+        self.cloud.synchronize = delayed
+        task = asyncio.create_task(self.app.sync_cloud(silent=True))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            await self.app.open_note(self.entry)
+            await self.app.edit_shared_note(self.cloud.notes_for("ВИС32", self.entry)[0])
+            self.app.note_field.value = "Черновик"
+            self.cloud.client.server.notes[note_id].update(body="Правка с ПК", revision=2)
+            await self.app.save_note()
+            self.assertEqual(self.app.route, "note")
+        finally:
+            release.set()
+            await task
+        await self.app.save_note()
+        self.assertIn("другом устройстве", self.app.status)
+        self.assertEqual(self.app.note_field.value, "Черновик")
+        self.assertEqual(self.cloud.state["notes"][note_id]["body"], "Правка с ПК")
+        self.assertEqual(self.cloud.pending_count, 0)
+
+    async def test_sync_finishing_does_not_reset_unsaved_profile(self):
+        import asyncio
+        import threading
+        await self.app.navigate("profile")
+        started, release = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+        def delayed(*args):
+            loop.call_soon_threadsafe(started.set)
+            release.wait(5)
+            return "OK"
+        self.cloud.synchronize = delayed
+        task = asyncio.create_task(self.app.sync_cloud(silent=True))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            self.app.profile_fields[0].value = "Новое имя"
+            await self.app.open_help()
+        finally:
+            release.set()
+            await task
+        await self.app.close_help()
+        self.assertTrue(self.app.dirty())
+        self.assertEqual(self.app.profile_fields[0].value, "Новое имя")
 
     async def test_shared_save_is_persistent_offline_and_editor_not_recreated_on_resize(self):
         self.cloud.client.offline = True
@@ -480,6 +715,63 @@ class CloudFletTests(unittest.IsolatedAsyncioTestCase):
         await dialog.content.controls[-1].on_click(None)
         self.app.open_photo.assert_awaited_once()
         self.assertIsNone(self.app.album_dialog)
+
+    async def test_full_photo_zoom_resize_switch_save_and_close(self):
+        note, photo = self.install_test_album(3)
+        await self.app.open_note(self.entry)
+        ids = [image["id"] for image in self.cloud.images.for_note(self.cloud, note["id"])]
+        await self.app.open_photo(ids[1])
+        self.assertEqual(self.app.gallery_index, 1)
+        self.assertEqual(self.app.viewer.content.src, photo["data"])
+        viewer = self.app.viewer
+        self.page.width, self.page.height = 760, 340
+        await self.app.on_resize(None)
+        self.assertIs(viewer, self.app.viewer)
+        with patch.object(ft.InteractiveViewer, "zoom", new_callable=AsyncMock) as zoom:
+            await self.app.scale_photo(1.5)
+            zoom.assert_awaited_once_with(1.5)
+        await self.app.photo_key(SimpleNamespace(key="Arrow Right"))
+        self.assertEqual(self.app.gallery_index, 2)
+        self.assertIsNot(viewer, self.app.viewer)
+        await self.app.load_photo(3)
+        self.assertEqual(self.app.gallery_index, 2)
+        picker = SimpleNamespace(save_file=AsyncMock(return_value="saved.jpg"))
+        with patch("flet_main.ft.FilePicker", return_value=picker):
+            await self.app.save_photo()
+            self.assertEqual(picker.save_file.call_args.kwargs["src_bytes"], photo["data"])
+            self.assertTrue(picker.save_file.call_args.kwargs["file_name"].endswith(".jpg"))
+        await self.app.photo_key(SimpleNamespace(key="Escape"))
+        self.assertEqual(self.app.route, "notes")
+        self.assertIsNone(self.app.viewed_photo)
+
+    async def test_offline_missing_photo_can_retry_without_losing_album(self):
+        note, photo = self.install_test_album(2)
+        await self.app.open_note(self.entry)
+        image_id = self.cloud.images.for_note(self.cloud, note["id"])[0]["id"]
+        self.cloud.images.download = Mock(side_effect=[OSError("offline"), photo["data"]])
+        await self.app.open_photo(image_id)
+        self.assertIn("недоступно", self.app.photo_message)
+        self.assertIsNone(self.app.viewer)
+        await self.app.load_photo(0)
+        self.assertEqual(self.app.viewed_photo, photo["data"])
+
+    async def test_late_photo_cannot_reopen_closed_viewer(self):
+        import asyncio
+        note, photo = self.install_test_album(1)
+        await self.app.open_note(self.entry)
+        image_id = self.cloud.images.for_note(self.cloud, note["id"])[0]["id"]
+        pending = asyncio.get_running_loop().create_future()
+        async def delayed(*args):
+            return await pending
+        with patch("flet_main.asyncio.to_thread", side_effect=delayed):
+            task = asyncio.create_task(self.app.open_photo(image_id))
+            await asyncio.sleep(0)
+            await self.app.close_photo()
+            pending.set_result(photo["data"])
+            await task
+        self.assertFalse(self.app.gallery)
+        self.assertIsNone(self.app.viewer)
+        self.assertIsNone(self.app.viewed_photo)
 
     async def test_album_one_two_and_three_have_compact_mosaic(self):
         from uuid import uuid4
